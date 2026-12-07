@@ -33,6 +33,8 @@ import { latexCompletions } from './complete.js';
 import { pushToGitHub, pullFromGitHub, parseRepo } from './github.js';
 import { checkGrammar } from './grammar.js';
 import { setDiagnostics, openLintPanel } from '@codemirror/lint';
+import { foldAll, unfoldAll } from '@codemirror/language';
+import { latexFolding } from './folding.js';
 
 const $ = (s) => document.querySelector(s);
 const ic = (n, cls = '') => `<svg class="i${cls ? ` ${cls}` : ''}"><use href="#i-${n}"/></svg>`;
@@ -981,6 +983,7 @@ function mountEditor(F) {
         ])),
         basicSetup,
         StreamLanguage.define(stex),
+        latexFolding,
         EditorState.languageData.of(() => LATEX_COMPLETE),
         EditorView.lineWrapping,
         themeComp.of(themeExt()),
@@ -1942,6 +1945,241 @@ $('#outline-head').onclick = () => {
 };
 if (localStorage.getItem('tt-outline') === '0') document.querySelector('.outline')?.classList.add('closed');
 
+// ---------- Layout like VS Code: resizable panes, hide the file tree or the PDF ----------
+const LAYOUT0 = { filesW: 220, sideW: 320, pdfW: 0, outlineH: 0, noFiles: false, noPdf: false, filesClosed: false };
+let layout = { ...LAYOUT0 };
+try { Object.assign(layout, JSON.parse(localStorage.getItem('tt-layout') || '{}')); } catch {}
+const ws = $('.workspace');
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+function applyLayout() {
+  ws.style.setProperty('--files-w', `${layout.filesW}px`);
+  ws.style.setProperty('--side-w', `${layout.sideW}px`);
+  ws.style.setProperty('--pdf-w', `${layout.pdfW}px`);
+  $('.pdf-col').classList.toggle('sized', layout.pdfW > 0);
+  $('.files').style.setProperty('--outline-h', layout.outlineH ? `${layout.outlineH}px` : '35%');
+  ws.classList.toggle('no-files', layout.noFiles);
+  ws.classList.toggle('no-pdf', layout.noPdf);
+  $('.files-sec').classList.toggle('closed', layout.filesClosed);
+  $('#btn-toggle-files').classList.toggle('on', !layout.noFiles);
+  $('#btn-toggle-pdf').classList.toggle('on', !layout.noPdf);
+}
+function saveLayout() {
+  localStorage.setItem('tt-layout', JSON.stringify(layout));
+  applyLayout();
+}
+applyLayout();
+function toggleFiles(show = layout.noFiles) { layout.noFiles = !show; saveLayout(); }
+function togglePdf(show = layout.noPdf) { layout.noPdf = !show; saveLayout(); }
+function resetLayout() { layout = { ...LAYOUT0 }; saveLayout(); if (document.querySelector('.outline.closed')) $('#outline-head').click(); }
+$('#btn-toggle-files').onclick = () => toggleFiles();
+$('#btn-toggle-pdf').onclick = () => togglePdf();
+$('#files-title').onclick = () => { layout.filesClosed = !layout.filesClosed; saveLayout(); };
+
+// drag a divider; drag a side pane almost shut to hide it (and drag back to show it); double-click to reset
+const visibleW = (el) => (el && el.offsetParent ? el.offsetWidth : 0);
+ws.addEventListener('pointerdown', (e) => {
+  const g = e.target.closest('.gutter, .gutter-h');
+  if (!g || e.button !== 0) return;
+  e.preventDefault();
+  const kind = g.dataset.g;
+  const files = $('.files'), side = $('#side'), pdf = $('.pdf-col');
+  const start = { x: e.clientX, y: e.clientY, files: layout.noFiles ? 0 : files.offsetWidth, side: visibleW(side), pdf: layout.noPdf ? 0 : pdf.offsetWidth, outline: $('.outline').offsetHeight };
+  const room = ws.clientWidth - 220; // the editor keeps at least this much
+  const minPdf = start.pdf ? Math.min(start.pdf, 220) : 0; // the PDF gives way down to this width
+  g.classList.add('drag');
+  document.body.classList.add(kind === 'outline' ? 'resizing-h' : 'resizing');
+  const move = (ev) => {
+    const dx = ev.clientX - start.x;
+    if (kind === 'files') {
+      const w = start.files + dx;
+      layout.noFiles = w < 90;
+      if (layout.noFiles) layout.filesW = start.files || layout.filesW; // reopen at the old width
+      else layout.filesW = clamp(w, 140, Math.max(140, room - start.side - minPdf));
+    } else if (kind === 'pdf') {
+      const w = start.pdf - dx;
+      layout.noPdf = w < 140;
+      if (layout.noPdf) layout.pdfW = start.pdf || layout.pdfW;
+      else layout.pdfW = clamp(w, 220, Math.max(220, room - start.files - start.side));
+    } else if (kind === 'side') {
+      layout.sideW = clamp(start.side - dx, 240, Math.max(240, Math.min(900, room - start.files - minPdf)));
+    } else if (kind === 'outline') {
+      layout.outlineH = clamp(start.outline - (ev.clientY - start.y), 60, Math.max(60, files.clientHeight - 90));
+    }
+    applyLayout();
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    g.classList.remove('drag');
+    document.body.classList.remove('resizing', 'resizing-h');
+    saveLayout();
+    P?.view?.requestMeasure();
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+});
+ws.addEventListener('dblclick', (e) => {
+  const g = e.target.closest('.gutter, .gutter-h');
+  if (!g) return;
+  const k = { files: 'filesW', side: 'sideW', pdf: 'pdfW', outline: 'outlineH' }[g.dataset.g];
+  layout[k] = LAYOUT0[k];
+  saveLayout();
+});
+
+// ---------- Quick open (Ctrl+P): files, > commands, @ sections, : line ----------
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const modKey = (e) => (isMac ? e.metaKey : e.ctrlKey);
+const KEY = (k) => (isMac ? k.replace('Ctrl+', '⌘').replace('Alt+', '⌥').replace('Shift+', '⇧') : k);
+const pal = { items: [], sel: 0 };
+function fuzzy(q, s) {
+  // returns [score, matched indexes] or null; letters must appear in order
+  if (!q) return [0, []];
+  const lq = q.toLowerCase(), ls = s.toLowerCase();
+  const sub = ls.indexOf(lq);
+  if (sub >= 0) return [1000 - sub - s.length / 100, [...Array(q.length).keys()].map((i) => i + sub)];
+  let score = 0, j = 0, prev = -2;
+  const hit = [];
+  for (let i = 0; i < ls.length && j < lq.length; i++) {
+    if (ls[i] !== lq[j]) continue;
+    score += i === prev + 1 ? 5 : /[\s/._-]/.test(s[i - 1] || ' ') ? 4 : 1;
+    hit.push(i); prev = i; j++;
+  }
+  return j === lq.length ? [score - s.length / 100, hit] : null;
+}
+const mark = (s, hit) => [...s].map((c, i) => (hit.includes(i) ? `<b>${esc(c)}</b>` : esc(c))).join('');
+function paletteCommands() {
+  const ro = P.readOnly;
+  return [
+    { label: 'Compile', key: 'Ctrl+S', run: () => compile() },
+    { label: 'Show or hide the file tree', key: 'Ctrl+B', run: () => toggleFiles() },
+    { label: 'Show or hide the PDF', key: 'Ctrl+Alt+B', run: () => togglePdf() },
+    { label: 'Show or hide the outline', run: () => { if (layout.noFiles) toggleFiles(true); $('#outline-head').click(); } },
+    { label: 'Show only the outline (collapse the file list)', run: () => { layout.noFiles = false; layout.filesClosed = true; saveLayout(); if (document.querySelector('.outline.closed')) $('#outline-head').click(); } },
+    { label: 'Focus on writing (hide files and PDF)', run: () => { layout.noFiles = true; layout.noPdf = true; saveLayout(); } },
+    { label: 'Reset the layout', run: resetLayout },
+    { label: 'Fold everything', key: 'Ctrl+Alt+[', run: () => P.view && foldAll(P.view) },
+    { label: 'Unfold everything', key: 'Ctrl+Alt+]', run: () => P.view && unfoldAll(P.view) },
+    { label: 'Go to line…', key: 'Ctrl+G', run: () => setTimeout(() => openPalette(':'), 0) },
+    { label: 'Go to section…', key: 'Ctrl+Shift+O', run: () => setTimeout(() => openPalette('@'), 0) },
+    { label: 'Comments', run: () => openPanel('comments') },
+    { label: 'Track changes', run: () => openPanel('review') },
+    { label: 'History', run: () => openPanel('history') },
+    { label: 'Chat', run: () => openPanel('chat') },
+    { label: 'Share', run: () => $('#btn-share').click() },
+    { label: 'Menu and settings', run: () => openPanel('settings') },
+    { label: 'Word count', run: wordCount },
+    { label: 'Check grammar', run: grammarCheck },
+    { label: 'Download PDF', run: () => $('#btn-download').click() },
+    { label: 'Download source (.zip)', run: downloadZip },
+    { label: 'Show the compile log', run: () => { if (layout.noPdf) togglePdf(true); $('#tab-log').click(); } },
+    ...(ro ? [] : [{ label: 'New file', run: () => newFile() }]),
+  ];
+}
+function paletteItems(text) {
+  const mode = text[0] === '>' ? 'cmd' : text[0] === '@' ? 'sec' : text[0] === ':' ? 'line' : 'file';
+  const q = (mode === 'file' ? text : text.slice(1)).trim();
+  if (mode === 'line') {
+    const F = P.files.get(P.active);
+    if (!P.view || !F?.ytext) return [{ empty: 'Open a text file first' }];
+    const n = parseInt(q, 10);
+    const total = P.view.state.doc.lines;
+    if (!n) return [{ empty: `Type a line number, 1 to ${total}` }];
+    return [{ label: `Go to line ${Math.min(n, total)}`, detail: F.name, run: () => goToLine(F, Math.min(n, total), false) }];
+  }
+  let list;
+  if (mode === 'cmd') list = paletteCommands().map((c) => ({ ...c, key: c.key && KEY(c.key) }));
+  else if (mode === 'sec') {
+    list = (P.outline || []).map((x) => ({ label: `${' '.repeat(Math.max(0, x.level - 1))}${x.title}`, plain: x.title, detail: `${x.F.name}:${x.line}`, run: () => goToLine(x.F, x.line, false) }));
+    if (!list.length) return [{ empty: 'No sections in this document' }];
+  } else {
+    const recent = P.tabs || [];
+    list = [...P.files.values()].filter((F) => !F.folder).map((F) => {
+      const parts = F.name.split('/');
+      const r = recent.indexOf(F.fid);
+      return { label: parts.pop(), detail: parts.join('/'), full: F.name, rank: r < 0 ? 999 : F.fid === P.active ? 500 : r, run: () => { if (isPhone()) setPane('editor'); selectFile(F.fid); } };
+    });
+    if (!q) list.sort((a, b) => a.rank - b.rank || a.full.localeCompare(b.full));
+  }
+  if (!q) return list;
+  const out = [];
+  for (const it of list) {
+    const target = it.plain ?? (mode === 'file' ? it.full : it.label);
+    const m = fuzzy(q, target);
+    if (!m) continue;
+    let html;
+    if (mode === 'file') { // highlight in the file name part only
+      const off = it.full.length - it.label.length;
+      html = mark(it.label, m[1].filter((i) => i >= off).map((i) => i - off));
+    } else if (it.plain != null) html = it.label.slice(0, it.label.length - it.plain.length) + mark(it.plain, m[1]);
+    else html = mark(it.label, m[1]);
+    out.push({ ...it, html, score: m[0] + (mode === 'file' && fuzzy(q, it.label) ? 50 : 0) });
+  }
+  out.sort((a, b) => b.score - a.score);
+  return out.length ? out : [{ empty: mode === 'file' ? 'No matching files' : mode === 'cmd' ? 'No matching commands' : 'No matching sections' }];
+}
+function renderPalette() {
+  const text = $('#palette-input').value;
+  pal.items = paletteItems(text);
+  pal.sel = clamp(pal.sel, 0, Math.max(0, pal.items.length - 1));
+  $('#palette-input').placeholder = 'Go to a file…  (> commands · @ sections · : line)';
+  $('#palette-list').innerHTML = pal.items.slice(0, 200).map((it, i) => (it.empty
+    ? `<li class="empty">${esc(it.empty)}</li>`
+    : `<li data-i="${i}" class="${i === pal.sel ? 'sel' : ''}" role="option"><span class="pl-label">${it.html ?? esc(it.label)}</span>${it.detail ? `<span class="pl-detail">${esc(it.detail)}</span>` : ''}${it.key ? `<span class="pl-key">${esc(it.key)}</span>` : ''}</li>`)).join('');
+  $('#palette-list li.sel')?.scrollIntoView({ block: 'nearest' });
+}
+function openPalette(prefix = '') {
+  if (!P || $('#view-editor').classList.contains('hidden')) return;
+  $('#palette').classList.remove('hidden');
+  const inp = $('#palette-input');
+  inp.value = prefix;
+  pal.sel = 0;
+  renderPalette();
+  inp.focus();
+}
+function closePalette(refocus = true) {
+  if ($('#palette').classList.contains('hidden')) return;
+  $('#palette').classList.add('hidden');
+  if (refocus) P?.view?.focus();
+}
+function runPalette(i) {
+  const it = pal.items[i];
+  if (!it || it.empty) return;
+  closePalette(false);
+  it.run();
+  if (!/Share|Menu|Comments|Chat|History|Track|New file|Check grammar|Go to/.test(it.label)) P?.view?.focus();
+}
+$('#palette-input').addEventListener('input', () => { pal.sel = 0; renderPalette(); });
+$('#palette-input').addEventListener('keydown', (e) => {
+  const n = pal.items.filter((x) => !x.empty).length;
+  if (e.key === 'ArrowDown') { e.preventDefault(); pal.sel = n ? (pal.sel + 1) % n : 0; renderPalette(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); pal.sel = n ? (pal.sel - 1 + n) % n : 0; renderPalette(); }
+  else if (e.key === 'Enter') { e.preventDefault(); runPalette(pal.sel); }
+  else if (e.key === 'Escape') { e.preventDefault(); closePalette(); }
+});
+$('#palette-input').addEventListener('blur', () => setTimeout(() => { if (!$('#palette').contains(document.activeElement)) closePalette(false); }, 150));
+$('#palette-list').addEventListener('mousedown', (e) => e.preventDefault());
+$('#palette-list').addEventListener('click', (e) => { const li = e.target.closest('li[data-i]'); if (li) runPalette(+li.dataset.i); });
+$('#btn-palette').onclick = () => openPalette();
+
+// keyboard shortcuts (capture phase so they work inside the editor too)
+document.addEventListener('keydown', (e) => {
+  if (!P || $('#view-editor').classList.contains('hidden') || !modKey(e)) return;
+  if (document.querySelector('dialog[open]')) return;
+  const inEditor = !!e.target.closest?.('.cm-editor');
+  const vimHere = settings.keys === 'vim' && inEditor && !isMac; // Ctrl+B/Ctrl+O are Vim keys
+  let act = null;
+  if (e.code === 'KeyB' && !e.shiftKey && !vimHere) act = e.altKey ? () => togglePdf() : () => toggleFiles();
+  else if (e.code === 'KeyP' && !e.altKey) act = () => openPalette(e.shiftKey ? '>' : '');
+  else if (e.code === 'KeyO' && e.shiftKey && !e.altKey) act = () => openPalette('@');
+  else if (e.code === 'KeyG' && !e.shiftKey && !e.altKey && !vimHere && P.view && inEditor) act = () => openPalette(':');
+  if (!act) return;
+  e.preventDefault();
+  e.stopPropagation();
+  act();
+}, true);
+
 function showPdfTab(tab) {
   $('#tab-pdf').classList.toggle('active', tab === 'pdf');
   $('#tab-log').classList.toggle('active', tab === 'log');
@@ -1980,6 +2218,7 @@ function openPanel(name) {
   if (!P) return;
   P.panel = name;
   $('#side').classList.remove('hidden');
+  $('.gutter[data-g="side"]').classList.remove('hidden');
   document.querySelectorAll('[data-panel]').forEach((b) => b.classList.toggle('on', b.dataset.panel === name));
   if (name === 'chat') markChatSeen();
   renderPanel();
@@ -1987,6 +2226,7 @@ function openPanel(name) {
 function closePanel() {
   if (P) P.panel = null;
   $('#side').classList.add('hidden');
+  $('.gutter[data-g="side"]').classList.add('hidden');
   document.querySelectorAll('[data-panel]').forEach((b) => b.classList.remove('on'));
 }
 function markChatSeen() {

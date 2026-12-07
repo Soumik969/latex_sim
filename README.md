@@ -8,6 +8,9 @@ A free, collaborative LaTeX editor for your team, hosted on **GitHub Pages**: ht
 - 🧩 **Templates**: Article, Thesis/Report, IEEE conference, Beamer presentation, CV, Letter, Blank.
 - 🗜️ **Upload a .zip** as a new project, and **download** any project as `.zip`.
 - 📑 **Tabs** for open files, and a clickable **outline** of chapters and sections (across `\input`/`\include` files).
+- 🪟 **VS Code-style layout**: drag the dividers to resize the file tree, outline, editor, side panel and PDF; hide the file tree (`Ctrl+B`) or the PDF (`Ctrl+Alt+B`); collapse *Files* to see only the outline. Your layout is remembered.
+- 🔎 **Quick open** (`Ctrl+P`): jump to a file by typing part of its name; `>` for commands, `@` (or `Ctrl+Shift+O`) for sections, `:` (or `Ctrl+G`) for a line.
+- 📂 **Folding**: fold sections and `\begin…\end` environments from the gutter, or fold everything from `Ctrl+P` → `>fold`.
 - ⌨️ **Autocomplete**: `\cite{` suggests keys from your `.bib` files, `\ref{` suggests labels, `\begin{` inserts whole environments (figure, table, align, …), plus about 150 commands, your own `\newcommand`s, file names and images.
 - 🖼️ **Paste or drop an image** straight into the editor: it's uploaded to `figures/` and a figure block is inserted.
 - ✅ **Save status** at the top ("Saved", "Saving…", "Offline: changes are kept on this device").
@@ -69,6 +72,7 @@ Site: `https://soumik969.github.io/latex_sim/`
 - **History:** 🕘 History → click a version to see what changed, then *Restore* it.
 - **Share:** 👥 Share → enter emails → choose *Can edit*, *Can comment* or *Can view* → **Add & invite** → **Send with Gmail**. Any editor can invite people. Only the owner can change roles, remove people or delete the project.
 - **☰ Menu:** main file, compiler, theme, font size, keybindings, spell check, word count, grammar check, download PDF or `.zip`, GitHub sync.
+- **Layout:** drag any divider; drag a pane almost shut to hide it and drag it back to show it; double-click a divider to reset it. The ◧ and ◨ buttons at the top hide or show the file tree and the PDF. Click **Files** or **Outline** to collapse that section. On a Mac, use ⌘ instead of Ctrl.
 - **Which file compiles:** the open file if it is a complete document (has `\documentclass`), otherwise the main (★) file. The status bar shows which one.
 - **Team access** (dashboard → **Team access**): the first person to open it becomes its admin. Turn off "Anyone can create projects", then list allowed domains and emails. People who aren't allowed can still open projects they're invited to. **Set this up right after deploying**, before anyone else claims it.
 - **GitHub sync** (☰ Menu → GitHub backup): create a repository on GitHub, then a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with access to only that repository and **Contents: Read and write**. Paste the repository and token, then **Push**. The token is kept only in your browser. Push makes the branch match the project (files you deleted in the project are deleted on GitHub); Pull replaces files that exist in both with the GitHub version and keeps the rest (old versions stay in History).
