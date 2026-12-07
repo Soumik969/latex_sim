@@ -31,6 +31,7 @@ import { imageToAsciiPdf, isImageName, mimeFor, shrinkForStorage } from './image
 import { PdfView } from './pdfview.js';
 
 const $ = (s) => document.querySelector(s);
+const ic = (n, cls = '') => `<svg class="i${cls ? ` ${cls}` : ''}"><use href="#i-${n}"/></svg>`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const enc = encodeURIComponent;
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -966,20 +967,20 @@ function renderFiles() {
     for (const [name, f] of [...node.folders.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
       const open = P.openFolders.has(f.path);
       html.push(`<li class="folder" data-folder="${esc(f.path)}" style="--d:${depth}">
-        <span class="fname">${open ? '▾' : '▸'} 📁 ${esc(name)}</span>
-        ${ro ? '' : `<span class="acts"><button data-act="newin" title="New file in folder">＋</button><button data-act="uploadin" title="Upload into folder">⤒</button><button data-act="renamefolder" title="Rename folder">✎</button><button data-act="deletefolder" title="Delete folder">🗑</button></span>`}
+        <span class="fname">${ic(open ? 'chev-down' : 'chev-right', 'chev')}${ic(open ? 'folder-open' : 'folder', 'ftype folder-ic')} ${esc(name)}</span>
+        ${ro ? '' : `<span class="acts"><button data-act="newin" title="New file in folder">${ic('file-plus')}</button><button data-act="uploadin" title="Upload into folder">${ic('upload')}</button><button data-act="renamefolder" title="Rename folder">${ic('pencil')}</button><button data-act="deletefolder" title="Delete folder">${ic('trash')}</button></span>`}
       </li>`);
       if (open) walk(f, depth + 1);
     }
     for (const F of node.files.sort((a, b) => a.name.localeCompare(b.name))) {
       const base = F.name.split('/').pop();
-      const icon = F.binary ? (F.mime === 'application/pdf' ? '📕' : '🖼️') : ext(F.name) === 'bib' ? '📚' : '📄';
+      const icon = ic(F.binary ? (F.mime === 'application/pdf' ? 'file' : 'image') : ext(F.name) === 'bib' ? 'book' : 'file-text', 'ftype');
       html.push(`<li data-fid="${F.fid}" class="${F.fid === P.active ? 'active' : ''}" style="--d:${depth}">
-        <span class="fname">${F.fid === mainFid ? '<span class="star" title="Main file">★</span>' : icon} ${esc(base)}</span>
+        <span class="fname">${F.fid === mainFid ? ic('star', 'fill star ftype') : icon} ${esc(base)}</span>
         ${ro ? '' : `<span class="acts">
-          ${F.fid === mainFid || ext(F.name) !== 'tex' ? '' : '<button data-act="main" title="Make main file">★</button>'}
-          <button data-act="rename" title="Rename / move">✎</button>
-          ${F.fid === mainFid ? '' : '<button data-act="delete" title="Delete">🗑</button>'}
+          ${F.fid === mainFid || ext(F.name) !== 'tex' ? '' : `<button data-act="main" title="Make main file">${ic('star')}</button>`}
+          <button data-act="rename" title="Rename / move">${ic('pencil')}</button>
+          ${F.fid === mainFid ? '' : `<button data-act="delete" title="Delete">${ic('trash')}</button>`}
         </span>`}
       </li>`);
     }
@@ -1346,14 +1347,14 @@ function setLog(text, failedCompile = false) {
   const head = /Bad form|Form data too large|Bad filename|Unknown Engine/.test(text.slice(0, 300))
     ? `<div class="log-item error"><b>Compiler rejected the request</b><div>${esc(text.slice(0, 300))}</div></div>` : '';
   $('#logview').innerHTML = `
-    ${failedCompile ? '<div class="log-summary">⚠️ Compilation failed. No PDF was produced.</div>' : ''}
+    ${failedCompile ? `<div class="log-summary">${ic('error')} Compilation failed. No PDF was produced.</div>` : ''}
     ${head}
     ${entries.map((e, i) => {
       const F = fileFromLog(e.file);
       return `<div class="log-item ${e.type}" data-i="${i}">
-        <div class="log-where">${e.type === 'error' ? '⛔ Error' : e.type === 'warning' ? '⚠️ Warning' : '📏 Typesetting'}${F ? ` · ${esc(F.name)}` : ''}${e.line ? `, line ${e.line}` : ''}</div>
+        <div class="log-where">${e.type === 'error' ? `${ic('error')} Error` : e.type === 'warning' ? `${ic('warning')} Warning` : `${ic('ruler')} Typesetting`}${F ? ` · ${esc(F.name)}` : ''}${e.line ? `, line ${e.line}` : ''}</div>
         <div class="log-msg">${esc(e.msg)}</div>${e.ctx ? `<code>${esc(e.ctx)}</code>` : ''}</div>`;
-    }).join('') || (failedCompile ? '' : '<p class="muted">No errors or warnings. 🎉</p>')}
+    }).join('') || (failedCompile ? '' : '<p class="muted">No errors or warnings.</p>')}
     <details><summary>Raw log</summary><pre>${esc(text)}</pre></details>`;
   if (failedCompile) showPdfTab('log');
 }
@@ -1458,7 +1459,7 @@ function renderComments(body) {
         <input type="text" class="reply-input" data-cid="${c.id}" placeholder="Reply…">
       </div>
       <div class="row small">
-        <button data-cact="${c.resolved ? 'reopen' : 'resolve'}">${c.resolved ? 'Reopen' : '✓ Resolve'}</button>
+        <button data-cact="${c.resolved ? 'reopen' : 'resolve'}">${c.resolved ? 'Reopen' : `${ic('check')} Resolve`}</button>
         ${c.by === user.uid || P.meta.owner === user.uid ? '<button data-cact="delete">Delete</button>' : ''}
       </div>
     </div>`;
@@ -1531,13 +1532,13 @@ function renderReview(body) {
   body.innerHTML = `
     <label class="switch"><input type="checkbox" id="track-toggle" ${P.meta.track ? 'checked' : ''} ${P.readOnly ? 'disabled' : ''}>
       <span><b>Track changes</b><br><span class="muted small">When on, everyone's edits become suggestions that can be accepted or rejected.</span></span></label>
-    ${list.length && !P.readOnly ? '<div class="row"><button id="acc-all">✓ Accept all</button><button id="rej-all">✕ Reject all</button></div>' : ''}
+    ${list.length && !P.readOnly ? `<div class="row"><button id="acc-all">${ic('check')} Accept all</button><button id="rej-all">${ic('x')} Reject all</button></div>` : ''}
     ${list.map((ch) => `
       <div class="chg" data-chid="${ch.id}">
         <div class="cmt-head"><span class="dot" style="background:${esc(ch.color)}"></span><b>${esc(ch.name)}</b>
           <span class="muted small">${ch.type === 'ins' ? 'added' : 'deleted'} · ${esc(P.files.get(ch.fid)?.name || '')}</span></div>
         <div class="${ch.type === 'ins' ? 'ins-text' : 'del-text'}">${esc(textOf(ch).slice(0, 200)) || '<i class="muted">(empty)</i>'}</div>
-        ${P.readOnly ? '' : '<div class="row small"><button data-ract="accept">✓ Accept</button><button data-ract="reject">✕ Reject</button></div>'}
+        ${P.readOnly ? '' : `<div class="row small"><button data-ract="accept">${ic('check')} Accept</button><button data-ract="reject">${ic('x')} Reject</button></div>`}
       </div>`).join('') || '<p class="muted small">No pending changes.</p>'}`;
   $('#track-toggle').onchange = (e) => updateDoc(projDoc(P.pid), { track: e.target.checked }).catch((er) => toast(niceError(er)));
   const all = async (accept) => {
@@ -1629,7 +1630,7 @@ function renderChat(body) {
       <div class="msg ${m.by === user.uid ? 'mine' : ''}">
         <div class="small"><b style="color:${esc(m.color)}">${esc(m.name)}</b> <span class="muted">${timeAgo(tsMs(m.ts))}</span></div>
         <div>${esc(m.text)}</div>
-      </div>`).join('') || '<p class="muted small">No messages yet. Say hi! 👋</p>'}</div>
+      </div>`).join('') || '<p class="muted small">No messages yet.</p>'}</div>
     <div class="chat-send"><input type="text" class="chat-input" placeholder="Message… (Enter to send)" maxlength="2000"></div>`;
   const listEl = body.querySelector('.chat-list');
   listEl.scrollTop = listEl.scrollHeight;
@@ -1660,10 +1661,10 @@ function renderSettings(body) {
     <label class="chk"><input type="checkbox" id="set-spell" ${settings.spell ? 'checked' : ''}> Spell check (uses your browser's dictionary)</label>
     <h4>Tools</h4>
     <div class="col">
-      <button id="set-wc">🔢 Word count</button>
-      <button id="set-pdf">⬇ Download PDF</button>
-      <button id="set-zip">🗜️ Download source (.zip)</button>
-      <button id="set-reset-compiler" title="Try reading compiler output directly again">↻ Reset compiler mode</button>
+      <button id="set-wc">${ic('hash')} Word count</button>
+      <button id="set-pdf">${ic('download')} Download PDF</button>
+      <button id="set-zip">${ic('archive')} Download source (.zip)</button>
+      <button id="set-reset-compiler" title="Try reading compiler output directly again">${ic('reset')} Reset compiler mode</button>
     </div>
     <h4>Keyboard shortcuts</h4>
     <table class="keys small">

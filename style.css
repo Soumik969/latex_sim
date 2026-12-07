@@ -211,3 +211,24 @@ table.wc td:last-child { text-align: right; }
   .pdf-col { min-height: 70vh; }
   .hint { display: none; }
 }
+
+/* line icons */
+.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; vertical-align: -3px; }
+.i.fill { fill: currentColor; }
+.i.star { color: #e7a400; }
+.topbar button { gap: 6px; }
+.topbar .i { width: 15px; height: 15px; }
+button.icon .i { width: 15px; height: 15px; margin: 3px 0; }
+#file-list .fname { display: flex; align-items: center; gap: 6px; }
+#file-list .ftype { width: 15px; height: 15px; color: var(--muted); }
+#file-list li.active .ftype { color: var(--accent); }
+#file-list .folder-ic { color: #d89b16; }
+#file-list .chev { width: 13px; height: 13px; color: var(--muted); margin-right: -2px; }
+#file-list .acts button { display: inline-flex; padding: 2px 3px; }
+#file-list .acts .i { width: 13px; height: 13px; }
+.log-where { display: flex; align-items: center; gap: 5px; }
+.log-item.error .log-where .i, .log-summary .i { color: #e5484d; }
+.log-item.warning .log-where .i { color: #e7a400; }
+.log-summary { display: flex; align-items: center; gap: 6px; }
+.col > button { justify-content: flex-start; }
+#file-list .ftype.star, #file-list li.active .ftype.star { color: #e7a400; }
