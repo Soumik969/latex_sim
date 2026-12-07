@@ -25,6 +25,9 @@ export class PdfView {
       const [w, h] = this.sizes[Number(div.dataset.page) - 1];
       this.onDblClick(Number(div.dataset.page), ((e.clientX - r.left) / r.width) * w, ((e.clientY - r.top) / r.height) * h);
     });
+    // while selecting, stretch the text layer's end marker so the selection doesn't jump (as the pdf.js viewer does)
+    this.el.addEventListener('mousedown', (e) => e.target.closest?.('.textLayer')?.classList.add('selecting'));
+    document.addEventListener('mouseup', () => this.el.querySelectorAll('.textLayer.selecting').forEach((t) => t.classList.remove('selecting')));
     new ResizeObserver(() => { if (this.doc && Math.abs(this.el.clientWidth - this.lastWidth) > 30) this.layout(); }).observe(this.el);
   }
 
@@ -73,15 +76,79 @@ export class PdfView {
     const doc = this.doc;
     const page = await doc.getPage(Number(div.dataset.page));
     if (doc !== this.doc) return;
+    const scale = Number(div.dataset.scale);
     const dpr = window.devicePixelRatio || 1;
-    const vp = page.getViewport({ scale: Number(div.dataset.scale) * dpr });
+    const vp = page.getViewport({ scale: scale * dpr });
     const canvas = document.createElement('canvas');
     canvas.width = vp.width;
     canvas.height = vp.height;
     canvas.style.width = '100%';
     canvas.style.height = '100%';
-    await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp, canvas }).promise;
     div.appendChild(canvas);
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp, canvas }).promise;
+    if (doc !== this.doc) return;
+    const cssVp = page.getViewport({ scale });
+    div.style.setProperty('--total-scale-factor', String(scale));
+    div.style.setProperty('--scale-round-x', '1px');
+    div.style.setProperty('--scale-round-y', '1px');
+    // selectable text, on top of the picture of the page
+    try {
+      const { TextLayer } = await lib();
+      const tl = document.createElement('div');
+      tl.className = 'textLayer';
+      div.appendChild(tl);
+      await new TextLayer({ textContentSource: page.streamTextContent(), container: tl, viewport: cssVp }).render();
+      // a selection that runs past the last line keeps working (as in the pdf.js viewer)
+      const end = document.createElement('div');
+      end.className = 'endOfContent';
+      tl.appendChild(end);
+    } catch (e) { console.warn('text layer', e); }
+    // clickable links: \href and \url open in a new tab; \ref, \cite and the table of contents jump inside the PDF
+    try {
+      const annots = await page.getAnnotations({ intent: 'display' });
+      const links = annots.filter((a) => a.subtype === 'Link' && (a.url || a.dest || a.unsafeUrl));
+      if (!links.length) return;
+      const layer = document.createElement('div');
+      layer.className = 'linkLayer';
+      for (const a of links) {
+        const [x1, y1] = cssVp.convertToViewportPoint(a.rect[0], a.rect[1]);
+        const [x2, y2] = cssVp.convertToViewportPoint(a.rect[2], a.rect[3]);
+        const el = document.createElement('a');
+        Object.assign(el.style, { left: `${Math.min(x1, x2)}px`, top: `${Math.min(y1, y2)}px`, width: `${Math.abs(x2 - x1)}px`, height: `${Math.abs(y2 - y1)}px` });
+        const url = a.url || a.unsafeUrl;
+        if (url && /^(https?:|mailto:)/i.test(url)) {
+          el.href = url;
+          el.target = '_blank';
+          el.rel = 'noopener noreferrer';
+          el.title = url;
+        } else if (a.dest) {
+          el.href = '#';
+          el.title = 'Go to';
+          el.onclick = (e) => { e.preventDefault(); this.goToDest(a.dest); };
+        } else continue;
+        layer.appendChild(el);
+      }
+      div.appendChild(layer);
+    } catch (e) { console.warn('links', e); }
+  }
+
+  // jump to a named or explicit destination (from \ref, \cite, the table of contents)
+  async goToDest(dest) {
+    const doc = this.doc;
+    if (!doc) return;
+    try {
+      const d = typeof dest === 'string' ? await doc.getDestination(dest) : dest;
+      if (!Array.isArray(d)) return;
+      const index = typeof d[0] === 'object' && d[0] ? await doc.getPageIndex(d[0]) : Number(d[0]);
+      const div = this.el.children[index];
+      if (!div || doc !== this.doc) return;
+      const [, ph] = this.sizes[index];
+      const kind = d[1]?.name;
+      const top = kind === 'XYZ' ? d[3] : kind === 'FitH' || kind === 'FitBH' ? d[2] : kind === 'FitR' ? d[5] : null;
+      const s = div.clientWidth / this.sizes[index][0];
+      const y = top == null ? 0 : Math.max(0, (ph - top) * s);
+      this.el.scrollTo({ top: div.offsetTop + y - 12, behavior: 'smooth' });
+    } catch (e) { console.warn('destination', e); }
   }
 
   // Highlight a box (PDF points from the top-left) and scroll it into view
