@@ -1,0 +1,49 @@
+{
+  "rules": {
+    "projects": {
+      "$pid": {
+        ".read": "auth != null && auth.token.email_verified == true && data.child('members').child(auth.token.email.toLowerCase().replace('.', ',')).exists()",
+        ".write": "auth != null && auth.token.email_verified == true && ((!data.exists() && newData.child('meta/owner').val() === auth.uid && newData.child('members').child(auth.token.email.toLowerCase().replace('.', ',')).exists()) || (data.exists() && !newData.exists() && data.child('meta/owner').val() === auth.uid))",
+        "meta": {
+          ".write": "auth != null && auth.token.email_verified == true && root.child('projects').child($pid).child('members').child(auth.token.email.toLowerCase().replace('.', ',')).exists() && newData.exists() && newData.child('owner').val() === data.child('owner').val() && newData.child('ownerEmail').val() === data.child('ownerEmail').val()",
+          "name": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200"
+          }
+        },
+        "files": {
+          ".write": "auth != null && auth.token.email_verified == true && root.child('projects').child($pid).child('members').child(auth.token.email.toLowerCase().replace('.', ',')).exists()"
+        },
+        "presence": {
+          "$uid": {
+            ".write": "auth != null && auth.token.email_verified == true && root.child('projects').child($pid).child('members').child(auth.token.email.toLowerCase().replace('.', ',')).exists() && $uid === auth.uid"
+          }
+        },
+        "members": {
+          "$m": {
+            ".write": "auth != null && auth.token.email_verified == true && root.child('projects').child($pid).child('members').child(auth.token.email.toLowerCase().replace('.', ',')).exists() && (newData.exists() || (data.parent().parent().child('meta/owner').val() === auth.uid && $m !== auth.token.email.toLowerCase().replace('.', ',')) || (data.parent().parent().child('meta/owner').val() !== auth.uid && $m === auth.token.email.toLowerCase().replace('.', ',')))"
+          }
+        }
+      }
+    },
+    "content": {
+      "$pid": {
+        ".read": "auth != null && auth.token.email_verified == true && root.child('projects').child($pid).child('members').child(auth.token.email.toLowerCase().replace('.', ',')).exists()",
+        ".write": "auth != null && auth.token.email_verified == true && root.child('projects').child($pid).child('members').child(auth.token.email.toLowerCase().replace('.', ',')).exists()"
+      }
+    },
+    "aware": {
+      "$pid": {
+        ".read": "auth != null && auth.token.email_verified == true && root.child('projects').child($pid).child('members').child(auth.token.email.toLowerCase().replace('.', ',')).exists()",
+        ".write": "auth != null && auth.token.email_verified == true && root.child('projects').child($pid).child('members').child(auth.token.email.toLowerCase().replace('.', ',')).exists()"
+      }
+    },
+    "userProjects": {
+      "$ekey": {
+        ".read": "auth != null && auth.token.email_verified == true && $ekey === auth.token.email.toLowerCase().replace('.', ',')",
+        "$pid": {
+          ".write": "auth != null && auth.token.email_verified == true && ($ekey === auth.token.email.toLowerCase().replace('.', ',') || root.child('projects').child($pid).child('members').child(auth.token.email.toLowerCase().replace('.', ',')).exists())"
+        }
+      }
+    }
+  }
+}

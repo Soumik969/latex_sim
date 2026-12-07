@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TeXTogether</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="firebase-config.js"></script>
+  <script type="module" src="app.bundle.js"></script>
+</head>
+<body>
+  <div id="toast" class="toast hidden"></div>
+
+  <section id="view-loading" class="view center"><p class="muted">Loading…</p></section>
+
+  <!-- Login -->
+  <section id="view-login" class="view center hidden">
+    <div class="card login">
+      <h1>TeXTogether</h1>
+      <p class="muted">Collaborative LaTeX editing for our team</p>
+      <button id="btn-google" class="primary wide">Sign in with Google</button>
+      <div class="or"><span>or get a sign-in link by email</span></div>
+      <form id="form-email" class="row">
+        <input type="email" id="login-email" placeholder="you@university.edu" required>
+        <button type="submit">Send link</button>
+      </form>
+      <p id="login-msg" class="muted small"></p>
+    </div>
+  </section>
+
+  <!-- Dashboard -->
+  <section id="view-dash" class="view hidden">
+    <header class="topbar">
+      <b class="brand">TeXTogether</b>
+      <span class="spacer"></span>
+      <span id="me" class="muted small"></span>
+      <button id="btn-logout">Sign out</button>
+    </header>
+    <main class="dash">
+      <div class="dash-head">
+        <h2>Your projects</h2>
+        <button id="btn-new" class="primary">+ New project</button>
+      </div>
+      <ul id="project-list" class="project-list"></ul>
+      <p id="no-projects" class="muted hidden">No projects yet. Create one, or ask a teammate to invite your email address.</p>
+    </main>
+  </section>
+
+  <!-- Editor -->
+  <section id="view-editor" class="view hidden">
+    <header class="topbar">
+      <a href="#/" class="back">← Projects</a>
+      <b id="proj-name" class="proj-name" title="Click to rename"></b>
+      <span class="spacer"></span>
+      <span id="online" class="online"></span>
+      <select id="engine" title="LaTeX engine">
+        <option value="pdflatex">pdfLaTeX</option>
+        <option value="xelatex">XeLaTeX</option>
+        <option value="lualatex">LuaLaTeX</option>
+      </select>
+      <label class="chk" title="Recompile 2 seconds after you stop typing"><input type="checkbox" id="auto"> Auto</label>
+      <button id="btn-compile" class="primary" title="Ctrl/Cmd + S">▶ Compile</button>
+      <button id="btn-download">Download PDF</button>
+      <button id="btn-share">Share</button>
+    </header>
+    <div class="workspace">
+      <aside class="files">
+        <div class="files-head"><span>Files</span><button id="btn-addfile" class="icon" title="New file">+</button></div>
+        <ul id="file-list"></ul>
+        <p class="muted small hint">★ = main file<br>Ctrl/Cmd + S compiles</p>
+      </aside>
+      <div id="editor" class="editor"></div>
+      <div class="pdf-wrap">
+        <iframe name="pdfframe" id="pdf" class="pdf" title="PDF preview"></iframe>
+        <div id="pdf-empty" class="pdf-empty muted">Press <b>▶ Compile</b> to see the PDF</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Share dialog -->
+  <dialog id="share-dlg">
+    <h3>Share project</h3>
+    <p class="muted small">Add as many collaborators as you like: Gmail, university or any email. They sign in with that address and the project appears in their list.</p>
+    <textarea id="share-emails" rows="3" placeholder="alice@gmail.com, bob@university.edu, …"></textarea>
+    <div class="row end"><button id="btn-add-members" class="primary">Add &amp; invite</button></div>
+    <div id="invite-actions" class="invite hidden">
+      <p class="small">Added! Now send them the invitation:</p>
+      <div class="row">
+        <a id="invite-gmail" class="btn" target="_blank" rel="noopener">Send with Gmail</a>
+        <a id="invite-mailto" class="btn">Send with mail app</a>
+        <button id="invite-copy">Copy invite text</button>
+      </div>
+    </div>
+    <h4>Members</h4>
+    <ul id="member-list" class="member-list"></ul>
+    <div class="row end"><button id="btn-share-close">Close</button></div>
+  </dialog>
+
+  <!-- Hidden form used to send files to the compiler -->
+  <form id="compile-form" method="post" action="https://texlive.net/cgi-bin/latexcgi" enctype="multipart/form-data" class="hidden"></form>
+</body>
+</html>

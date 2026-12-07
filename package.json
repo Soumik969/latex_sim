@@ -1,0 +1,21 @@
+{
+  "name": "textogether",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/app.js --bundle --minify --format=esm --target=es2020 --outfile=app.bundle.js",
+    "watch": "esbuild src/app.js --bundle --format=esm --target=es2020 --outfile=app.bundle.js --watch"
+  },
+  "devDependencies": {
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/legacy-modes": "^6.5.5",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "codemirror": "^6.0.2",
+    "esbuild": "^0.28.2",
+    "firebase": "^13.4.0",
+    "y-codemirror.next": "^0.3.6",
+    "y-protocols": "^1.0.7",
+    "yjs": "^13.6.33"
+  }
+}
