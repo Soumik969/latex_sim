@@ -50,7 +50,7 @@ Oracle's *Always Free* tier includes an ARM server with 4 CPUs and 24 GB RAM. It
 
 ```bash
 sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2 git
-sudo iptables -I INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT
+sudo iptables -I INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT && sudo netfilter-persistent save
 git clone https://github.com/Soumik969/latex_sim && cd latex_sim/server
 # use the VM's public IP with dashes, e.g. 140.238.1.2 → 140-238-1-2.sslip.io (free hostname, no domain needed)
 sudo DOMAIN=140-238-1-2.sslip.io docker compose up -d --build
