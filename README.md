@@ -24,10 +24,10 @@ A free, collaborative LaTeX editor for your team, hosted on **GitHub Pages**.
 ### 2. Put it on GitHub Pages
 1. Create a **public** repository on GitHub (GitHub Pages is free for public repos) and push this folder to it.
 2. Repository **Settings → Pages → Build and deployment**: Source = *Deploy from a branch*, Branch = `main`, folder `/ (root)` → Save.
-3. After about 1 minute your site is live at `https://<your-username>.github.io/<repo-name>/`.
+3. After about 1 minute your site is live at `https://soumik969.github.io/latex_sim/`.
 
 ### 3. Allow your site to sign people in
-Firebase console → **Authentication → Settings → Authorized domains → Add domain** → `<your-username>.github.io`
+Firebase console → **Authentication → Settings → Authorized domains → Add domain** → `soumik969.github.io`
 
 That's it. Open the site, sign in, and create a project.
 
