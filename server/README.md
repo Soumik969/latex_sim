@@ -60,6 +60,30 @@ sudo DOMAIN=140-238-1-2.sslip.io docker compose up -d --build
 
 The same `docker compose` command works on any Linux machine with a public IP, such as a university server.
 
+## Invitation emails (optional)
+When someone clicks **Share → Add & invite**, the server can email the invitation directly, with an **Open project** button.
+It only emails people who were just added to that project, so it can't be used to send mail to anyone else.
+It works with any email account that allows SMTP. With Gmail:
+
+1. Turn on 2-Step Verification for the Gmail account, then create an **app password** at https://myaccount.google.com/apppasswords (name it `TeXTogether`). You get 16 letters.
+2. On the server, create `server/.env` (it is never committed to git):
+
+```bash
+cd ~/latex_sim/server && nano .env
+```
+
+```
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=yourname@gmail.com
+SMTP_PASS=the16letterapppassword
+```
+
+3. Save (Ctrl+O, Enter, Ctrl+X), then restart: `chmod 600 .env && sudo DOMAIN=… docker compose up -d --build`.
+4. `https://…/health` now shows `"mail":true`.
+
+Gmail allows about 500 emails a day. Emails come from that Gmail address, with the inviter's name and their address as Reply-To.
+
 ## Settings (environment variables)
 
 | Variable | Default | Meaning |
@@ -70,6 +94,8 @@ The same `docker compose` command works on any Linux machine with a public IP, s
 | `MAX_FILE_MB` | `50` | Largest single file |
 | `COMPILE_TIMEOUT_S` | `180` | Stop runaway compiles |
 | `MAX_PARALLEL` | number of CPUs | Compiles running at the same time |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | (off) | Send invitation emails (see above) |
+| `SITE_URL` | `https://soumik969.github.io/latex_sim/` | Link used in invitation emails |
 
 ## Updating
 

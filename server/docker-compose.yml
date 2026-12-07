@@ -8,6 +8,10 @@ services:
       FIREBASE_PROJECT_ID: my-latex969
       ALLOWED_ORIGINS: https://soumik969.github.io
       DATA_DIR: /data
+    # Invitation emails: put SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS (and optionally MAIL_FROM) in server/.env
+    env_file:
+      - path: .env
+        required: false
     volumes:
       - compiler-data:/data
   caddy:

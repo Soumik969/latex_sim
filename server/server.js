@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process';
 import os from 'node:os';
 import Busboy from 'busboy';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import nodemailer from 'nodemailer';
 
 const env = process.env;
 const PORT = Number(env.PORT || 8080);
@@ -24,6 +25,15 @@ const MAX_FILE = Number(env.MAX_FILE_MB || 50) * 1024 * 1024;
 const MAX_REQUEST = Number(env.MAX_REQUEST_MB || 300) * 1024 * 1024;
 const TIMEOUT = Number(env.COMPILE_TIMEOUT_S || 180) * 1000;
 const MAX_PARALLEL = Number(env.MAX_PARALLEL || Math.max(1, os.cpus().length));
+// Invitation emails (optional): any SMTP account, e.g. Gmail with an app password
+const SITE_URL = (env.SITE_URL || 'https://soumik969.github.io/latex_sim/').replace(/\/?$/, '/');
+const FIRESTORE = env.FIRESTORE_URL || 'https://firestore.googleapis.com'; // the emulator URL when testing
+const MAIL_FROM = env.MAIL_FROM || env.SMTP_USER || '';
+const mailer = env.MAIL_TEST_DIR
+  ? nodemailer.createTransport({ streamTransport: true, buffer: true })
+  : env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS
+    ? nodemailer.createTransport({ host: env.SMTP_HOST, port: Number(env.SMTP_PORT || 587), secure: Number(env.SMTP_PORT) === 465, auth: { user: env.SMTP_USER, pass: env.SMTP_PASS } })
+    : null;
 
 if (!PROJECT_ID && !AUTH_DISABLED) {
   console.error('Set FIREBASE_PROJECT_ID (e.g. my-latex969), or AUTH_DISABLED=1 for local testing.');
@@ -41,7 +51,7 @@ const ENGINES = { pdflatex: '-pdf', xelatex: '-xelatex', lualatex: '-lualatex' }
 // ---------- helpers ----------
 const JWKS = createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
 async function authUser(req) {
-  if (AUTH_DISABLED) return { uid: 'local', email: 'local@test' };
+  if (AUTH_DISABLED) return { uid: 'local', email: String(req.headers['x-test-email'] || 'local@test').toLowerCase(), token: 'owner' };
   const m = (req.headers.authorization || '').match(/^Bearer (.+)$/);
   if (!m) throw httpError(401, 'Not signed in');
   let payload;
@@ -56,7 +66,7 @@ async function authUser(req) {
     const ok = ALLOWED_EMAILS.includes(email) || ALLOWED_DOMAINS.some((d) => email.endsWith(`@${d}`));
     if (!ok) throw httpError(403, 'This account is not allowed to use this compiler');
   }
-  return { uid: payload.sub, email };
+  return { uid: payload.sub, email, name: String(payload.name || ''), token: m[1] };
 }
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
 
@@ -282,16 +292,67 @@ async function cleanup() {
 }
 setInterval(cleanup, 3600e3).unref();
 
+// ---------- invitation emails ----------
+// The browser adds people to the project in Firestore first; then it asks the server to email them.
+// The server reads the project with the inviter's own sign-in (so Firestore's rules apply) and only
+// emails addresses that are now members, so it cannot be used to send mail to arbitrary people.
+const inviteCounts = new Map(); // uid -> {n, since}
+const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ROLE_TEXT = { edit: 'edit', comment: 'comment on', view: 'view' };
+async function handleInvite(req, res) {
+  const user = await authUser(req);
+  if (!mailer) throw httpError(501, 'Email is not set up on this server');
+  const q = await readJson(req, 64 * 1024);
+  const pid = String(q.projectId || '');
+  if (!/^[A-Za-z0-9]{10,40}$/.test(pid)) throw httpError(400, 'Bad project');
+  const emails = [...new Set((Array.isArray(q.emails) ? q.emails : []).map((e) => String(e).trim().toLowerCase()))].slice(0, 50);
+  const r = await fetch(`${FIRESTORE}/v1/projects/${PROJECT_ID || 'demo-tex'}/databases/(default)/documents/projects/${pid}`, { headers: { Authorization: `Bearer ${user.token}` } });
+  if (!r.ok) throw httpError(403, 'You cannot access this project');
+  const f = (await r.json()).fields || {};
+  const list = (k) => (f[k]?.arrayValue?.values || []).map((v) => String(v.stringValue || '').toLowerCase());
+  const members = list('members');
+  if (!members.includes(user.email) || list('viewers').includes(user.email) || list('commenters').includes(user.email)) throw httpError(403, 'Only editors can invite people');
+  const to = emails.filter((e) => members.includes(e) && e !== user.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+  if (!to.length) return sendJson(res, 200, { sent: [] });
+  const c = inviteCounts.get(user.uid) || { n: 0, since: Date.now() };
+  if (Date.now() - c.since > 86400e3) { c.n = 0; c.since = Date.now(); }
+  if (c.n + to.length > 100) throw httpError(429, 'Daily invitation limit reached (100 per person)');
+  c.n += to.length; inviteCounts.set(user.uid, c);
+  const name = String(f.name?.stringValue || 'a project').replace(/[\r\n]+/g, ' ').slice(0, 200);
+  const inviter = String(q.inviterName || user.name || user.email).replace(/[\r\n<>"]/g, '').slice(0, 80) || user.email;
+  const link = `${SITE_URL}#/p/${pid}`;
+  const sent = [];
+  const failed = [];
+  for (const email of to) {
+    const role = list('viewers').includes(email) ? 'view' : list('commenters').includes(email) ? 'comment' : 'edit';
+    const text = `${inviter} (${user.email}) invited you to ${ROLE_TEXT[role]} the LaTeX project "${name}" on TeXTogether.\n\nOpen the project: ${link}\n\nSign in with Google, or create an account using this email address (${email}).\n`;
+    const html = `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px;color:#1f2328">
+<h2 style="color:#138a4b;margin:0 0 16px">TeXTogether</h2>
+<p style="font-size:15px"><b>${escHtml(inviter)}</b> (${escHtml(user.email)}) invited you to <b>${ROLE_TEXT[role]}</b> the LaTeX project</p>
+<p style="font-size:18px;font-weight:bold;margin:8px 0 20px">${escHtml(name)}</p>
+<p><a href="${escHtml(link)}" style="background:#138a4b;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block;font-weight:bold">Open project</a></p>
+<p style="font-size:13px;color:#667085;margin-top:24px">Sign in with Google, or create an account using this email address (${escHtml(email)}). If you weren't expecting this, you can ignore this email.</p>
+</div>`;
+    try {
+      const info = await mailer.sendMail({ from: { name: `${inviter} via TeXTogether`, address: MAIL_FROM }, replyTo: user.email, to: email, subject: `${inviter} invited you to "${name}" on TeXTogether`, text, html });
+      if (env.MAIL_TEST_DIR) await fsp.writeFile(path.join(env.MAIL_TEST_DIR, `${email}.eml`), info.message);
+      sent.push(email);
+    } catch (e) { console.error('mail failed', email, e.message); failed.push(email); }
+  }
+  sendJson(res, 200, { sent, failed });
+}
+
 // ---------- server ----------
 const server = http.createServer(async (req, res) => {
   cors(req, res);
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
   const url = new URL(req.url, 'http://x');
   try {
-    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/health')) return sendJson(res, 200, { ok: true, service: 'textogether-compiler', engines: Object.keys(ENGINES), maxFileMB: MAX_FILE / 1048576 });
+    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/health')) return sendJson(res, 200, { ok: true, service: 'textogether-compiler', engines: Object.keys(ENGINES), maxFileMB: MAX_FILE / 1048576, mail: !!mailer });
     if (req.method === 'POST' && url.pathname === '/missing') return await handleMissing(req, res);
     if (req.method === 'POST' && url.pathname === '/compile') return await handleCompile(req, res);
     if (req.method === 'POST' && url.pathname === '/synctex') return await handleSynctex(req, res);
+    if (req.method === 'POST' && url.pathname === '/invite') return await handleInvite(req, res);
     const b = url.pathname.match(/^\/build\/([\w-]+)\.pdf$/);
     if (req.method === 'GET' && b) return await handleBuild(req, res, b[1]);
     throw httpError(404, 'Not found');

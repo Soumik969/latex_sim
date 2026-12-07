@@ -47,6 +47,9 @@ function toast(msg, ms = 4000) {
 function show(name) {
   for (const v of document.querySelectorAll('.view')) v.classList.toggle('hidden', v.id !== `view-${name}`);
 }
+// Project roles: 'edit' (default), 'comment' (read + comment), 'view' (read only)
+const roleOf = (meta, email) => ((meta?.viewers || []).includes(email) ? 'view' : (meta?.commenters || []).includes(email) ? 'comment' : 'edit');
+const ROLE_LABEL = { edit: 'can edit', comment: 'can comment', view: 'can view' };
 function niceError(e) {
   const m = {
     'auth/invalid-credential': 'Wrong email or password.',
@@ -57,6 +60,7 @@ function niceError(e) {
     'auth/invalid-email': 'That email address looks wrong.',
     'auth/too-many-requests': 'Too many attempts. Please wait a few minutes.',
     'auth/popup-closed-by-user': 'Sign-in window was closed.',
+    'auth/operation-not-allowed': 'Email + password sign-in is switched off. The site owner must turn it on in Firebase console → Authentication → Sign-in method → Email/Password. Until then, use "Sign in with Google".',
     'auth/unauthorized-domain': 'This website is not in Firebase → Authentication → Settings → Authorized domains.',
     'permission-denied': 'You do not have permission to do that.',
     'resource-exhausted': 'The free Firebase quota for today is used up. It resets at midnight (Pacific time).',
@@ -260,7 +264,7 @@ function showDash() {
     $('#project-list').innerHTML = list.map((p) => `
       <li>
         <a href="#/p/${p.id}">${esc(p.name)}</a>
-        <span class="muted small">${p.members.length} member${p.members.length === 1 ? '' : 's'} · ${p.owner === user.uid ? 'You own this' : `Owner: ${esc(p.ownerEmail || '')}`}${(p.viewers || []).includes(myEmail()) ? ' · read-only' : ''}</span>
+        <span class="muted small">${p.members.length} member${p.members.length === 1 ? '' : 's'} · ${p.owner === user.uid ? 'You own this' : `Owner: ${esc(p.ownerEmail || '')}`}${roleOf(p, myEmail()) !== 'edit' ? ` · ${ROLE_LABEL[roleOf(p, myEmail())]}` : ''}</span>
         ${p.owner === user.uid ? `<button data-del="${p.id}" title="Delete project">Delete</button>` : ''}
       </li>`).join('');
   }, (e) => toast(niceError(e)));
@@ -417,7 +421,7 @@ async function createProject(name, files) {
   const main = items.find((f) => f.main) || items.find((f) => f.text != null) || items[0];
   try {
     await setDoc(pref, {
-      name: name.slice(0, 200), owner: user.uid, ownerEmail: myEmail(), members: [myEmail()], viewers: [],
+      name: name.slice(0, 200), owner: user.uid, ownerEmail: myEmail(), members: [myEmail()], viewers: [], commenters: [],
       mainFile: main.ref.id, engine: 'pdflatex', track: false, created: serverTimestamp(),
     });
     let b = writeBatch(db);
@@ -568,10 +572,16 @@ function openProject(pid) {
     const prevTrack = p.meta?.track;
     p.meta = s.data();
     if (!p.meta.members.includes(myEmail())) return denied();
-    const ro = (p.meta.viewers || []).includes(myEmail());
+    const role = roleOf(p.meta, myEmail());
+    const ro = role !== 'edit';
+    const roleChanged = p.role !== role;
+    p.role = role;
+    p.canComment = role !== 'view';
     if (ro !== p.readOnly) { p.readOnly = ro; reconfigureEditor(); }
     document.body.classList.toggle('readonly', ro);
     $('#role-badge').classList.toggle('hidden', !ro);
+    $('#role-badge').textContent = role === 'comment' ? 'can comment' : 'read-only';
+    if (roleChanged && p.panel) renderPanel();
     $('#proj-name').textContent = p.meta.name;
     document.title = `${p.meta.name} · TeXTogether`;
     if (!p.filesStarted) startProjectListeners(p);
@@ -1714,16 +1724,17 @@ function renderComments(body) {
       ${c.quote ? `<div class="quote">${esc(c.quote.length > 120 ? `${c.quote.slice(0, 120)}…` : c.quote)}</div>` : ''}
       <div class="cmt-text">${esc(c.text)}</div>
       ${(c.replies || []).map((r) => `<div class="reply"><b>${esc(r.name)}</b> <span class="muted small">${timeAgo(r.ts)}</span><div>${esc(r.text)}</div></div>`).join('')}
-      <div class="row small">
+      ${P.canComment ? `<div class="row small">
         <input type="text" class="reply-input" data-cid="${c.id}" placeholder="Reply…">
       </div>
       <div class="row small">
         <button data-cact="${c.resolved ? 'reopen' : 'resolve'}">${c.resolved ? 'Reopen' : `${ic('check')} Resolve`}</button>
         ${c.by === user.uid || P.meta.owner === user.uid ? '<button data-cact="delete">Delete</button>' : ''}
-      </div>
+      </div>` : ''}
     </div>`;
   body.innerHTML = `
-    ${F && !F.binary ? `<div class="new-cmt">
+    ${!P.canComment ? '<p class="muted small">You can view comments but not add them (view-only access).</p>' : ''}
+    ${F && !F.binary && P.canComment ? `<div class="new-cmt">
       <textarea class="cmt-input" rows="2" placeholder="Select text in the editor, then write a comment…"></textarea>
       <div class="row end"><button class="primary" id="cmt-add">Comment on selection</button></div>
     </div>` : ''}
@@ -2002,7 +2013,6 @@ function renderMembers() {
   const isOwner = P.meta.owner === user.uid;
   const me = myEmail();
   const owner = P.meta.ownerEmail;
-  const viewers = P.meta.viewers || [];
   $('#member-list').innerHTML = [...P.meta.members]
     .sort((a, b) => (a === owner ? -1 : b === owner ? 1 : a.localeCompare(b)))
     .map((m) => `
@@ -2010,8 +2020,8 @@ function renderMembers() {
         <span class="email">${esc(m)}</span>
         ${m === me ? '<span class="tag">you</span>' : ''}
         ${m === owner ? '<span class="tag">owner</span>'
-    : isOwner ? `<select data-role="${esc(m)}"><option value="edit">Can edit</option><option value="view" ${viewers.includes(m) ? 'selected' : ''}>Can view</option></select>`
-      : `<span class="tag">${viewers.includes(m) ? 'can view' : 'can edit'}</span>`}
+    : isOwner ? `<select data-role="${esc(m)}">${['edit', 'comment', 'view'].map((r) => `<option value="${r}" ${roleOf(P.meta, m) === r ? 'selected' : ''}>${ROLE_LABEL[r].replace(/^c/, 'C')}</option>`).join('')}</select>`
+      : `<span class="tag">${ROLE_LABEL[roleOf(P.meta, m)]}</span>`}
         ${isOwner && m !== me ? `<button data-rm="${esc(m)}">Remove</button>` : ''}
         ${!isOwner && m === me ? `<button data-rm="${esc(m)}">Leave</button>` : ''}
       </li>`).join('');
@@ -2020,7 +2030,8 @@ $('#member-list').onchange = async (ev) => {
   const m = ev.target.dataset?.role;
   if (!m) return;
   try {
-    await updateDoc(projDoc(P.pid), { viewers: ev.target.value === 'view' ? arrayUnion(m) : arrayRemove(m) });
+    const r = ev.target.value;
+    await updateDoc(projDoc(P.pid), { viewers: r === 'view' ? arrayUnion(m) : arrayRemove(m), commenters: r === 'comment' ? arrayUnion(m) : arrayRemove(m) });
   } catch (e) { toast(niceError(e)); }
 };
 $('#member-list').onclick = async (ev) => {
@@ -2031,7 +2042,7 @@ $('#member-list').onclick = async (ev) => {
   try {
     const pid = P.pid;
     if (leaving) { dlg.close(); location.hash = '#/'; }
-    await updateDoc(projDoc(pid), { members: arrayRemove(m), viewers: arrayRemove(m) });
+    await updateDoc(projDoc(pid), { members: arrayRemove(m), viewers: arrayRemove(m), commenters: arrayRemove(m) });
   } catch (e) {
     toast(niceError(e));
   }
@@ -2044,22 +2055,46 @@ $('#btn-add-members').onclick = async () => {
   const emails = [...new Set(raw.filter((e) => EMAIL_RE.test(e)))].filter((e) => !P.meta.members.includes(e));
   if (bad.length) toast(`Skipped invalid: ${bad.join(', ')}`);
   if (!emails.length) return;
-  const asViewer = $('#share-role').value === 'view';
+  const role = $('#share-role').value;
+  const btn = $('#btn-add-members');
+  btn.disabled = true;
   try {
-    await updateDoc(projDoc(P.pid), asViewer ? { members: arrayUnion(...emails), viewers: arrayUnion(...emails) } : { members: arrayUnion(...emails) });
+    await updateDoc(projDoc(P.pid), { members: arrayUnion(...emails), ...(role === 'view' ? { viewers: arrayUnion(...emails) } : {}), ...(role === 'comment' ? { commenters: arrayUnion(...emails) } : {}) });
   } catch (e) {
+    btn.disabled = false;
     return toast(`Could not add: ${niceError(e)}`);
   }
   const link = `${location.origin}${location.pathname}#/p/${P.pid}`;
   const subject = `Invitation to collaborate on "${P.meta?.name}"`;
-  const body = `Hi!\n\n${displayName(user)} invited you to ${asViewer ? 'view' : 'edit'} the LaTeX project "${P.meta?.name}" on TeXTogether.\n\nOpen it here:\n${link}\n\nSign in with Google, or create an account with the email address this invitation was sent to.\n`;
+  const body = `Hi!\n\n${displayName(user)} invited you to ${{ edit: 'edit', comment: 'comment on', view: 'view' }[role]} the LaTeX project "${P.meta?.name}" on TeXTogether.\n\nOpen it here:\n${link}\n\nSign in with Google, or create an account with the email address this invitation was sent to.\n`;
   $('#invite-gmail').href = `https://mail.google.com/mail/?view=cm&fs=1&bcc=${enc(emails.join(','))}&su=${enc(subject)}&body=${enc(body)}`;
   $('#invite-mailto').href = `mailto:?bcc=${enc(emails.join(','))}&subject=${enc(subject)}&body=${enc(body)}`;
   $('#invite-copy').onclick = async () => {
-    await navigator.clipboard.writeText(`To: ${emails.join(', ')}\nSubject: ${subject}\n\n${body}`);
-    toast('Invitation copied');
+    await navigator.clipboard.writeText(link);
+    toast('Project link copied');
   };
+  // Email the invitation automatically when the compile server can send mail
+  let sent = [];
+  if (compilerUrl()) {
+    $('#invite-msg').textContent = 'Added! Sending invitation emails…';
+    $('#invite-manual').classList.add('hidden');
+    $('#invite-actions').classList.remove('hidden');
+    try {
+      const r = await (await serverFetch('/invite', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId: P.pid, emails, inviterName: displayName(user) }) })).json();
+      sent = r.sent || [];
+    } catch { /* email not set up on the server: fall back to sending it yourself */ }
+  }
+  const unsent = emails.filter((e) => !sent.includes(e));
+  $('#invite-msg').innerHTML = sent.length
+    ? `${ic('check')} Invitation emailed to ${esc(sent.join(', '))}.${unsent.length ? ` Send it yourself to ${esc(unsent.join(', '))}:` : ' They can also find the project in their list after signing in.'}`
+    : 'Added! They will see the project after signing in. Send them the invitation:';
+  if (unsent.length) {
+    $('#invite-gmail').href = `https://mail.google.com/mail/?view=cm&fs=1&bcc=${enc(unsent.join(','))}&su=${enc(subject)}&body=${enc(body)}`;
+    $('#invite-mailto').href = `mailto:?bcc=${enc(unsent.join(','))}&subject=${enc(subject)}&body=${enc(body)}`;
+  }
+  $('#invite-manual').classList.toggle('hidden', !unsent.length);
   $('#invite-actions').classList.remove('hidden');
+  btn.disabled = false;
   $('#share-emails').value = '';
 };
 

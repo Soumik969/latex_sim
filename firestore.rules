@@ -10,7 +10,12 @@ service cloud.firestore {
     function me() { return request.auth.token.email.lower(); }
     function proj(pid) { return get(/databases/$(database)/documents/projects/$(pid)).data; }
     function isMember(pid) { return signedIn() && me() in proj(pid).members; }
+    // Roles: editors (members not listed below), commenters (read + comment), viewers (read only)
     function isEditor(pid) {
+      let p = proj(pid);
+      return signedIn() && me() in p.members && !(me() in p.get('viewers', [])) && !(me() in p.get('commenters', []));
+    }
+    function canComment(pid) {
       let p = proj(pid);
       return signedIn() && me() in p.members && !(me() in p.get('viewers', []));
     }
@@ -19,6 +24,8 @@ service cloud.firestore {
     match /projects/{pid} {
       function oldViewers() { return resource.data.get('viewers', []); }
       function newViewers() { return request.resource.data.get('viewers', []); }
+      function oldCommenters() { return resource.data.get('commenters', []); }
+      function newCommenters() { return request.resource.data.get('commenters', []); }
 
       allow read: if signedIn() && me() in resource.data.members;
 
@@ -27,6 +34,7 @@ service cloud.firestore {
         && request.resource.data.ownerEmail == me()
         && request.resource.data.members == [me()]
         && newViewers() == []
+        && newCommenters() == []
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 200;
 
@@ -38,17 +46,22 @@ service cloud.firestore {
         && resource.data.ownerEmail in request.resource.data.members
         && !(resource.data.ownerEmail in newViewers())
         && newViewers().toSet().difference(request.resource.data.members.toSet()).size() == 0
+        && newCommenters() is list
+        && !(resource.data.ownerEmail in newCommenters())
+        && newCommenters().toSet().difference(request.resource.data.members.toSet()).size() == 0
         && (
           // the owner can do anything (rename, change roles, remove people)
           resource.data.owner == request.auth.uid
           // editors can change settings and invite people, but not remove anyone or change existing roles
-          || (!(me() in oldViewers())
+          || (!(me() in oldViewers()) && !(me() in oldCommenters())
               && request.resource.data.members.hasAll(resource.data.members)
-              && newViewers().toSet().intersection(resource.data.members.toSet()) == oldViewers().toSet())
+              && newViewers().toSet().intersection(resource.data.members.toSet()) == oldViewers().toSet()
+              && newCommenters().toSet().intersection(resource.data.members.toSet()) == oldCommenters().toSet())
           // anyone can leave
-          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'viewers'])
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'viewers', 'commenters'])
               && resource.data.members.toSet().difference(request.resource.data.members.toSet()) == [me()].toSet()
-              && oldViewers().toSet().difference([me()].toSet()) == newViewers().toSet())
+              && oldViewers().toSet().difference([me()].toSet()) == newViewers().toSet()
+              && oldCommenters().toSet().difference([me()].toSet()) == newCommenters().toSet())
         );
 
       allow delete: if signedIn() && resource.data.owner == request.auth.uid;
@@ -70,8 +83,9 @@ service cloud.firestore {
         }
       }
       match /comments/{cid} {
-        allow read, update: if isMember(pid);
-        allow create: if isMember(pid) && request.resource.data.by == request.auth.uid;
+        allow read: if isMember(pid);
+        allow update: if canComment(pid);
+        allow create: if canComment(pid) && request.resource.data.by == request.auth.uid;
         allow delete: if isMember(pid) && (resource.data.by == request.auth.uid || isOwner(pid));
       }
       match /changes/{chid} {

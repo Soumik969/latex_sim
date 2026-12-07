@@ -153,15 +153,15 @@
       <p class="muted small">Add as many collaborators as you like: Gmail, university or any email. They sign in with that address and the project appears in their list.</p>
       <textarea id="share-emails" rows="3" placeholder="alice@gmail.com, bob@university.edu, …"></textarea>
       <div class="row end">
-        <select id="share-role"><option value="edit">Can edit</option><option value="view">Can view (read-only)</option></select>
+        <select id="share-role"><option value="edit">Can edit</option><option value="comment">Can comment</option><option value="view">Can view (read-only)</option></select>
         <button id="btn-add-members" class="primary">Add &amp; invite</button>
       </div>
       <div id="invite-actions" class="invite hidden">
-        <p class="small">Added! Now send them the invitation:</p>
-        <div class="row">
+        <p class="small" id="invite-msg">Added! Now send them the invitation:</p>
+        <div class="row" id="invite-manual">
           <a id="invite-gmail" class="btn" target="_blank" rel="noopener">Send with Gmail</a>
           <a id="invite-mailto" class="btn">Send with mail app</a>
-          <button id="invite-copy">Copy invite text</button>
+          <button id="invite-copy">Copy project link</button>
         </div>
       </div>
     </div>

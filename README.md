@@ -21,7 +21,7 @@ A free, collaborative LaTeX editor for your team, hosted on **GitHub Pages**: ht
 - 🗨️ **Chat** per project.
 
 **People**
-- 📧 Invite unlimited collaborators by **any email** (Gmail, university, …), as **editors** or **read-only viewers**. The site gives you a ready-made Gmail draft for the invite.
+- 📧 Invite unlimited collaborators by **any email** (Gmail, university, …), as **editors**, **commenters** (read and comment) or **read-only viewers**. Invitations are emailed automatically when the compile server has email set up; otherwise the site gives you a ready-made Gmail draft.
 - 🔐 Sign in with **Google** or **email + password** (with verification and password reset). Only invited people can open a project.
 
 💸 $0: GitHub Pages hosts the site, Firebase (Authentication + Firestore, free Spark plan) handles logins and data, and [texlive.net](https://texlive.net) compiles.
@@ -56,7 +56,7 @@ Site: `https://soumik969.github.io/latex_sim/`
 - **Comments:** select text → 💬 Comments → write → *Comment on selection*.
 - **Track changes:** ✍️ Review → switch on *Track changes*. Everyone's edits become suggestions; accept or reject each one, or all at once.
 - **History:** 🕘 History → click a version to see what changed, then *Restore* it.
-- **Share:** 👥 Share → enter emails → choose *Can edit* or *Can view* → **Add & invite** → **Send with Gmail**. Any editor can invite people. Only the owner can change roles, remove people or delete the project.
+- **Share:** 👥 Share → enter emails → choose *Can edit*, *Can comment* or *Can view* → **Add & invite** → **Send with Gmail**. Any editor can invite people. Only the owner can change roles, remove people or delete the project.
 - **☰ Menu:** main file, compiler, theme, font size, keybindings, spell check, word count, download PDF or `.zip`.
 
 ## Heavy projects: your own compile server
