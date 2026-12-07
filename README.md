@@ -7,7 +7,12 @@ A free, collaborative LaTeX editor for your team, hosted on **GitHub Pages**: ht
 - 📁 Projects with **folders**, text files (`.tex`, `.bib`, `.sty`, `.cls`, …) and **images** (`.png`, `.jpg`, `.svg`, `.gif`, `.webp`, `.pdf`). Drag & drop files or whole folders.
 - 🧩 **Templates**: Article, Thesis/Report, IEEE conference, Beamer presentation, CV, Letter, Blank.
 - 🗜️ **Upload a .zip** as a new project, and **download** any project as `.zip`.
-- 🔤 Spell check, word count, dark mode, font size, **Vim** keybindings, find & replace, autocomplete for brackets.
+- 📑 **Tabs** for open files, and a clickable **outline** of chapters and sections (across `\input`/`\include` files).
+- ⌨️ **Autocomplete**: `\cite{` suggests keys from your `.bib` files, `\ref{` suggests labels, `\begin{` inserts whole environments (figure, table, align, …), plus about 150 commands, your own `\newcommand`s, file names and images.
+- 🖼️ **Paste or drop an image** straight into the editor: it's uploaded to `figures/` and a figure block is inserted.
+- ✅ **Save status** at the top ("Saved", "Saving…", "Offline: changes are kept on this device").
+- 🔤 Spell check, **grammar check** (LanguageTool), word count, dark mode, font size, **Vim** keybindings, find & replace.
+- 📱 Works on **phones**: one pane at a time (Files · Editor · PDF).
 
 **Compiling**
 - 📄 Full TeX Live: pdfLaTeX, XeLaTeX or LuaLaTeX, with BibTeX/Biber run automatically.
@@ -19,10 +24,16 @@ A free, collaborative LaTeX editor for your team, hosted on **GitHub Pages**: ht
 - ✍️ **Track changes**: when switched on, edits become suggestions that others **accept or reject**.
 - 🕘 **History**: automatic versions every 10 minutes while editing, plus named versions. Compare with the current file and restore.
 - 🗨️ **Chat** per project.
+- 🔔 **@mentions**: type `@` in a comment to mention someone; they get an email (and comment authors get an email when someone replies), when the compile server has email set up.
 
 **People**
 - 📧 Invite unlimited collaborators by **any email** (Gmail, university, …), as **editors**, **commenters** (read and comment) or **read-only viewers**. Invitations are emailed automatically when the compile server has email set up; otherwise the site gives you a ready-made Gmail draft.
 - 🔐 Sign in with **Google** or **email + password** (with verification and password reset). Only invited people can open a project.
+- 🏫 **Team access**: limit who can create projects to your domains (e.g. `iitb.ac.in`) or a list of emails.
+
+**Backups**
+- 💾 **Back up all projects** as one `.zip` from the dashboard.
+- 🐙 **GitHub sync**: push a project to a GitHub repository (one commit per push) and pull changes back.
 
 💸 $0: GitHub Pages hosts the site, Firebase (Authentication + Firestore, free Spark plan) handles logins and data, and [texlive.net](https://texlive.net) compiles.
 
@@ -57,7 +68,12 @@ Site: `https://soumik969.github.io/latex_sim/`
 - **Track changes:** ✍️ Review → switch on *Track changes*. Everyone's edits become suggestions; accept or reject each one, or all at once.
 - **History:** 🕘 History → click a version to see what changed, then *Restore* it.
 - **Share:** 👥 Share → enter emails → choose *Can edit*, *Can comment* or *Can view* → **Add & invite** → **Send with Gmail**. Any editor can invite people. Only the owner can change roles, remove people or delete the project.
-- **☰ Menu:** main file, compiler, theme, font size, keybindings, spell check, word count, download PDF or `.zip`.
+- **☰ Menu:** main file, compiler, theme, font size, keybindings, spell check, word count, grammar check, download PDF or `.zip`, GitHub sync.
+- **Which file compiles:** the open file if it is a complete document (has `\documentclass`), otherwise the main (★) file. The status bar shows which one.
+- **Team access** (dashboard → **Team access**): the first person to open it becomes its admin. Turn off "Anyone can create projects", then list allowed domains and emails. People who aren't allowed can still open projects they're invited to. **Set this up right after deploying**, before anyone else claims it.
+- **GitHub sync** (☰ Menu → GitHub backup): create a repository on GitHub, then a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with access to only that repository and **Contents: Read and write**. Paste the repository and token, then **Push**. The token is kept only in your browser. Push makes the branch match the project (files you deleted in the project are deleted on GitHub); Pull replaces files that exist in both with the GitHub version and keeps the rest (old versions stay in History).
+- **Grammar check** (☰ Menu → Check grammar): checks the open file with the free [LanguageTool](https://languagetool.org) service. Math, citations and commands are hidden first; the text is sent to languagetool.org, so don't use it on confidential work. Click an underline to see suggestions.
+- **Mentions:** type `@` in a comment or reply and pick a person.
 
 ## Heavy projects: your own compile server
 The free public compiler accepts about **1 MB per compile**. For big theses, many images or large PDF figures, run your own compile server ([`server/`](server/README.md)). It has no practical size limit, recompiles faster (only changed files are uploaded), and adds **SyncTeX** (Show in PDF → / double-click the PDF to jump to the source).
@@ -73,6 +89,8 @@ Large files are stored in pieces in Firestore, so uploads of up to **50 MB per f
 | File size | Up to 50 MB per file (stored in pieces). Text files over 400 KB are stored read-only. Firestore's free storage is 1 GB in total. |
 | Free compiler (texlive.net) | About 1 MB per compile; images are shrunk automatically. **No limit with your own compile server.** |
 | Compiler | texlive.net is a free community service. Documents are sent to it to compile (they aren't published), so don't use it for highly confidential work. |
+| Emails (invites, @mentions) | Need your own compile server with email set up; Gmail sends about 500 a day. |
+| Grammar check | Free LanguageTool: about 20 requests a minute and 20 KB of text per request (longer files are checked in parts). |
 | Not available | Overleaf's visual "rich text" editor. SyncTeX needs your own compile server. |
 
 ## Developing
@@ -85,6 +103,7 @@ python3 -m http.server 8080   # then open http://localhost:8080
 
 ### How it works
 - `src/app.js` uses CodeMirror 6 for the editor and Yjs (a CRDT) to merge edits. Each batch of edits is stored as a small update document in Firestore under `projects/<id>/files/<id>/updates`. Updates are periodically compacted into a single snapshot.
-- `firestore.rules` makes sure only signed-in users whose verified email is in a project's member list can read or write it.
+- `firestore.rules` makes sure only signed-in users whose verified email is in a project's member list can read or write it, enforces roles (editors, commenters, viewers), and checks `config/access` (team access) before a project is created.
+- `src/complete.js` (autocomplete), `src/grammar.js` (LanguageTool), `src/github.js` (GitHub sync through the REST API: only changed files are uploaded).
 - Compiling posts all project files to `https://texlive.net/cgi-bin/latexcgi`. The main file is renamed to `document.tex`, folders are flattened (`chapters/intro.tex` → `chapters__intro.tex`) with references rewritten to match, and images are converted in the browser into ASCII-only PDFs (`src/images.js`), because the service accepts text files only.
 - Comments and tracked changes are anchored with Yjs relative positions, so they stay attached to the right text while people edit.

@@ -51,7 +51,7 @@ const ENGINES = { pdflatex: '-pdf', xelatex: '-xelatex', lualatex: '-lualatex' }
 // ---------- helpers ----------
 const JWKS = createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
 async function authUser(req) {
-  if (AUTH_DISABLED) return { uid: 'local', email: String(req.headers['x-test-email'] || 'local@test').toLowerCase(), token: 'owner' };
+  if (AUTH_DISABLED) return { uid: 'local', email: String(req.headers['x-test-email'] || 'local@test').toLowerCase(), testEmail: !!req.headers['x-test-email'], token: 'owner' };
   const m = (req.headers.authorization || '').match(/^Bearer (.+)$/);
   if (!m) throw httpError(401, 'Not signed in');
   let payload;
@@ -74,7 +74,7 @@ function cors(req, res) {
   const origin = req.headers.origin;
   if (ORIGINS.includes('*')) res.setHeader('Access-Control-Allow-Origin', '*');
   else if (origin && ORIGINS.includes(origin)) { res.setHeader('Access-Control-Allow-Origin', origin); res.setHeader('Vary', 'Origin'); }
-  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Project-Id');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Max-Age', '86400');
 }
@@ -180,10 +180,34 @@ function parseCompileRequest(req) {
   });
 }
 
+// Read a project with the caller's own sign-in, so Firestore's security rules decide access.
+async function readProject(user, pid) {
+  if (!/^[A-Za-z0-9]{10,40}$/.test(pid)) throw httpError(400, 'Bad project');
+  const r = await fetch(`${FIRESTORE}/v1/projects/${PROJECT_ID || 'demo-tex'}/databases/(default)/documents/projects/${pid}`, { headers: { Authorization: `Bearer ${user.token}` } });
+  if (!r.ok) throw httpError(403, 'You are not a member of this project');
+  const f = (await r.json()).fields || {};
+  const list = (k) => (f[k]?.arrayValue?.values || []).map((v) => String(v.stringValue || '').toLowerCase());
+  return { f, list, members: list('members') };
+}
+// only members of a project may compile it (checked once per 10 minutes per user and project)
+const memberCache = new Map();
+async function requireMember(user, pid) {
+  if (AUTH_DISABLED && !user.testEmail) return;
+  const key = `${user.uid}:${user.email}:${pid}`;
+  if ((memberCache.get(key) || 0) > Date.now()) return;
+  const { members } = await readProject(user, pid);
+  if (!members.includes(user.email)) throw httpError(403, 'You are not a member of this project');
+  memberCache.set(key, Date.now() + 600e3);
+  if (memberCache.size > 5000) memberCache.clear();
+}
+
 async function handleCompile(req, res) {
   const user = await authUser(req);
+  const hp = String(req.headers['x-project-id'] || '');
+  if (!hp) throw httpError(400, 'Please reload the website (it is out of date)');
+  await requireMember(user, hp); // before accepting any uploads
   const m = await parseCompileRequest(req);
-  if (!m || typeof m.projectId !== 'string' || !/^[\w-]{1,100}$/.test(m.projectId)) throw httpError(400, 'Bad manifest');
+  if (!m || typeof m.projectId !== 'string' || m.projectId !== hp) throw httpError(400, 'Bad manifest');
   const files = Array.isArray(m.files) ? m.files : [];
   if (!files.length || files.length > 5000) throw httpError(400, 'No files');
   for (const f of files) if (!PATH_RE.test(f.path) || !HASH_RE.test(f.hash)) throw httpError(400, `Bad file entry: ${f.path}`);
@@ -304,13 +328,8 @@ async function handleInvite(req, res) {
   if (!mailer) throw httpError(501, 'Email is not set up on this server');
   const q = await readJson(req, 64 * 1024);
   const pid = String(q.projectId || '');
-  if (!/^[A-Za-z0-9]{10,40}$/.test(pid)) throw httpError(400, 'Bad project');
   const emails = [...new Set((Array.isArray(q.emails) ? q.emails : []).map((e) => String(e).trim().toLowerCase()))].slice(0, 50);
-  const r = await fetch(`${FIRESTORE}/v1/projects/${PROJECT_ID || 'demo-tex'}/databases/(default)/documents/projects/${pid}`, { headers: { Authorization: `Bearer ${user.token}` } });
-  if (!r.ok) throw httpError(403, 'You cannot access this project');
-  const f = (await r.json()).fields || {};
-  const list = (k) => (f[k]?.arrayValue?.values || []).map((v) => String(v.stringValue || '').toLowerCase());
-  const members = list('members');
+  const { f, list, members } = await readProject(user, pid);
   if (!members.includes(user.email) || list('viewers').includes(user.email) || list('commenters').includes(user.email)) throw httpError(403, 'Only editors can invite people');
   const to = emails.filter((e) => members.includes(e) && e !== user.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
   if (!to.length) return sendJson(res, 200, { sent: [] });
@@ -342,6 +361,70 @@ async function handleInvite(req, res) {
   sendJson(res, 200, { sent, failed });
 }
 
+// ---------- comment notifications ----------
+// Emails people @mentioned in a comment or reply, and the comment's author when someone replies.
+// Only project members are emailed, and only for a comment/reply the caller wrote.
+const fsValue = (v) => (v == null ? null : 'stringValue' in v ? v.stringValue : 'integerValue' in v ? Number(v.integerValue) : 'arrayValue' in v ? (v.arrayValue.values || []).map(fsValue)
+  : 'mapValue' in v ? Object.fromEntries(Object.entries(v.mapValue.fields || {}).map(([k, x]) => [k, fsValue(x)])) : 'booleanValue' in v ? v.booleanValue : null);
+async function handleNotify(req, res) {
+  const user = await authUser(req);
+  if (!mailer) throw httpError(501, 'Email is not set up on this server');
+  const q = await readJson(req, 16 * 1024);
+  const pid = String(q.projectId || '');
+  const cid = String(q.commentId || '');
+  if (!/^[A-Za-z0-9]{10,40}$/.test(cid)) throw httpError(400, 'Bad comment');
+  const { f, members } = await readProject(user, pid);
+  if (!members.includes(user.email)) throw httpError(403, 'You are not a member of this project');
+  const r = await fetch(`${FIRESTORE}/v1/projects/${PROJECT_ID || 'demo-tex'}/databases/(default)/documents/projects/${pid}/comments/${cid}`, { headers: { Authorization: `Bearer ${user.token}` } });
+  if (!r.ok) throw httpError(404, 'Comment not found');
+  const c = Object.fromEntries(Object.entries((await r.json()).fields || {}).map(([k, v]) => [k, fsValue(v)]));
+  let text;
+  const to = new Set();
+  if (q.kind === 'reply') {
+    const mine = (c.replies || []).filter((x) => String(x?.email || '').toLowerCase() === user.email);
+    if (!mine.length) throw httpError(403, 'No reply of yours on this comment');
+    text = String(mine[mine.length - 1].text || '');
+    if (c.byEmail) to.add(String(c.byEmail).toLowerCase());
+  } else {
+    if (String(c.byEmail || '').toLowerCase() !== user.email) throw httpError(403, 'Not your comment');
+    text = String(c.text || '');
+  }
+  for (const m of text.matchAll(/(^|[\s(])@([\w.+-]+(?:@[\w-]+(?:\.[\w-]+)+)?)/g)) {
+    const t = m[2].toLowerCase().replace(/\.$/, '');
+    const hit = members.find((e) => e === t) || members.find((e) => e.split('@')[0] === t);
+    if (hit) to.add(hit);
+  }
+  to.delete(user.email);
+  const list = [...to].filter((e) => members.includes(e)).slice(0, 30);
+  if (!list.length) return sendJson(res, 200, { sent: [] });
+  const cnt = inviteCounts.get(`n:${user.uid}`) || { n: 0, since: Date.now() };
+  if (Date.now() - cnt.since > 86400e3) { cnt.n = 0; cnt.since = Date.now(); }
+  if (cnt.n + list.length > 300) throw httpError(429, 'Daily notification limit reached');
+  cnt.n += list.length; inviteCounts.set(`n:${user.uid}`, cnt);
+  const name = String(f.name?.stringValue || 'a project').replace(/[\r\n]+/g, ' ').slice(0, 200);
+  const who = String(q.inviterName || user.email).replace(/[\r\n<>"]/g, '').slice(0, 80) || user.email;
+  const link = `${SITE_URL}#/p/${pid}`;
+  const quote = String(c.quote || '').slice(0, 300);
+  const sent = [];
+  for (const email of list) {
+    const isAuthor = q.kind === 'reply' && email === String(c.byEmail || '').toLowerCase() && !text.toLowerCase().includes(`@${email.split('@')[0]}`);
+    const what = isAuthor ? 'replied to your comment' : q.kind === 'reply' ? 'mentioned you in a reply' : 'mentioned you in a comment';
+    const html = `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px;color:#1f2328">
+<h2 style="color:#138a4b;margin:0 0 16px">TeXTogether</h2>
+<p style="font-size:15px"><b>${escHtml(who)}</b> ${what} on <b>${escHtml(name)}</b>:</p>
+${quote ? `<p style="border-left:3px solid #d0d5dd;padding-left:10px;color:#667085;font-size:13px">${escHtml(quote)}</p>` : ''}
+<p style="font-size:15px;background:#f6f7f9;padding:10px 12px;border-radius:6px">${escHtml(text)}</p>
+<p><a href="${escHtml(link)}" style="background:#138a4b;color:#fff;text-decoration:none;padding:10px 20px;border-radius:6px;display:inline-block;font-weight:bold">Open project</a></p>
+</div>`;
+    try {
+      const info = await mailer.sendMail({ from: { name: `${who} via TeXTogether`, address: MAIL_FROM }, replyTo: user.email, to: email, subject: `${who} ${what} on "${name}"`, text: `${who} ${what} on "${name}":\n\n${quote ? `> ${quote}\n\n` : ''}${text}\n\nOpen the project: ${link}\n`, html });
+      if (env.MAIL_TEST_DIR) await fsp.writeFile(path.join(env.MAIL_TEST_DIR, `notify-${email}.eml`), info.message);
+      sent.push(email);
+    } catch (e) { console.error('mail failed', email, e.message); }
+  }
+  sendJson(res, 200, { sent });
+}
+
 // ---------- server ----------
 const server = http.createServer(async (req, res) => {
   cors(req, res);
@@ -353,6 +436,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/compile') return await handleCompile(req, res);
     if (req.method === 'POST' && url.pathname === '/synctex') return await handleSynctex(req, res);
     if (req.method === 'POST' && url.pathname === '/invite') return await handleInvite(req, res);
+    if (req.method === 'POST' && url.pathname === '/notify') return await handleNotify(req, res);
     const b = url.pathname.match(/^\/build\/([\w-]+)\.pdf$/);
     if (req.method === 'GET' && b) return await handleBuild(req, res, b[1]);
     throw httpError(404, 'Not found');

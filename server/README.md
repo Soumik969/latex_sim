@@ -6,7 +6,7 @@ Your own LaTeX compiler for the site. It removes the 1 MB limit of the free publ
 - **Faster recompiles:** files are cached by content, so only changed files are uploaded. Each project keeps its build files (aux, bbl), and `latexmk` reruns only what is needed.
 - **SyncTeX:** "Show in PDF →" jumps from your cursor to the PDF, and double-clicking the PDF jumps to the source.
 - **Full TeX Live:** every package and font, BibTeX/Biber, makeindex, glossaries, and `.eps` via epstopdf.
-- **Security:** only signed-in, email-verified users of your Firebase project can compile. TeX cannot read or write outside the project folder, there's no unrestricted shell-escape, and runs time out after 3 minutes.
+- **Security:** only signed-in, email-verified users of your Firebase project can compile, and only projects they are members of (checked against Firestore with their own login). TeX cannot read or write outside the project folder, there's no unrestricted shell-escape, and runs time out after 3 minutes.
 
 After deploying, put the server address in `firebase-config.js` (`window.COMPILER_URL = "https://…"`) and push.
 Anyone can also try a server first via **☰ Menu → Compile server** (saved only in their browser).
@@ -84,6 +84,8 @@ SMTP_PASS=the16letterapppassword
 
 Gmail allows about 500 emails a day. Emails come from that Gmail address, with the inviter's name and their address as Reply-To.
 
+The same email setup also sends **@mention** emails (to members mentioned in a comment) and **reply** emails (to the comment's author). The server checks that both people are members of the project. Limits: 100 invitations and 300 notifications per person per day.
+
 ## Settings (environment variables)
 
 | Variable | Default | Meaning |
@@ -94,8 +96,9 @@ Gmail allows about 500 emails a day. Emails come from that Gmail address, with t
 | `MAX_FILE_MB` | `50` | Largest single file |
 | `COMPILE_TIMEOUT_S` | `180` | Stop runaway compiles |
 | `MAX_PARALLEL` | number of CPUs | Compiles running at the same time |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | (off) | Send invitation emails (see above) |
-| `SITE_URL` | `https://soumik969.github.io/latex_sim/` | Link used in invitation emails |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | (off) | Send invitation and mention emails (see above) |
+| `SITE_URL` | `https://soumik969.github.io/latex_sim/` | Link used in emails |
+| `MAIL_FROM` | `SMTP_USER` | Sender address shown in emails |
 
 ## Updating
 

@@ -29,6 +29,10 @@ import { TEMPLATES } from './templates.js';
 import { parseLog, countWords } from './latex.js';
 import { imageToAsciiPdf, isImageName, mimeFor } from './images.js';
 import { PdfView } from './pdfview.js';
+import { latexCompletions } from './complete.js';
+import { pushToGitHub, pullFromGitHub, parseRepo } from './github.js';
+import { checkGrammar } from './grammar.js';
+import { setDiagnostics, openLintPanel } from '@codemirror/lint';
 
 const $ = (s) => document.querySelector(s);
 const ic = (n, cls = '') => `<svg class="i${cls ? ` ${cls}` : ''}"><use href="#i-${n}"/></svg>`;
@@ -257,6 +261,7 @@ function showDash() {
   closeProject();
   show('dash');
   $('#me').textContent = user.email;
+  loadAccess();
   stopDash();
   dashUnsub = onSnapshot(query(collection(db, 'projects'), where('members', 'array-contains', myEmail())), (snap) => {
     const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => tsMs(b.created) - tsMs(a.created));
@@ -281,7 +286,10 @@ async function deleteAll(docs) {
 $('#project-list').onclick = async (ev) => {
   const pid = ev.target.dataset?.del;
   if (!pid) return;
-  if (!confirm('Delete this project for everyone? This cannot be undone.')) return;
+  const pname = ev.target.closest('li')?.querySelector('a')?.textContent || '';
+  const typed = prompt(`Delete "${pname}" for everyone? This cannot be undone.\n\nTip: download a backup first (Back up all projects).\n\nType the project name to confirm:`);
+  if (typed == null) return;
+  if (typed.trim() !== pname.trim()) return toast('The name did not match, so nothing was deleted.');
   try {
     toast('Deleting…');
     const files = await getDocs(filesCol(pid));
@@ -393,7 +401,7 @@ async function getBytes(F) {
   const cached = await cacheGet(F.hash);
   if (cached) return (F.bytes = cached);
   for (let attempt = 0; attempt < 3; attempt++) {
-    const s = await getDocs(query(chunksCol(P.pid, F.fid), orderBy('i')));
+    const s = await getDocs(query(chunksCol(F.pid || P.pid, F.fid), orderBy('i')));
     const parts = s.docs.map((d) => d.data()).filter((d) => d.hash === F.hash).map((d) => d.d.toUint8Array());
     const total = parts.reduce((n, p) => n + p.length, 0);
     if (total === F.size) {
@@ -444,9 +452,48 @@ async function createProject(name, files) {
     }
     location.hash = `#/p/${pid}`;
   } catch (e) {
-    toast(`Could not create project: ${niceError(e)}`);
+    if (e?.code === 'permission-denied') toast('Only team members can create projects on this site. Ask an admin to add your email (Team access), or ask a teammate to invite you to a project.', 9000);
+    else toast(`Could not create project: ${niceError(e)}`);
   }
 }
+
+// ---------- Team access (who may create projects) ----------
+const accessRef = () => doc(db, 'config', 'access');
+let ACCESS = null; // null = not set up (open to everyone)
+async function loadAccess() {
+  try { const d = await getDoc(accessRef()); ACCESS = d.exists() ? d.data() : null; } catch { ACCESS = null; }
+  const me = myEmail();
+  const allowed = !ACCESS || ACCESS.open || ACCESS.admins.includes(me) || ACCESS.emails.includes(me) || ACCESS.domains.includes(me.split('@')[1]);
+  $('#btn-team').classList.toggle('hidden', !!ACCESS && !ACCESS.admins.includes(me));
+  $('#not-allowed').classList.toggle('hidden', allowed);
+  $('#btn-new').disabled = !allowed;
+  $('#btn-import').disabled = !allowed;
+}
+const lines = (v) => [...new Set(v.split(/[\s,;]+/).map((x) => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean))];
+$('#btn-team').onclick = () => {
+  const a = ACCESS || { open: true, admins: [myEmail()], domains: [], emails: [] };
+  $('#team-open').checked = a.open;
+  $('#team-limited').checked = !a.open;
+  $('#team-domains').value = a.domains.join('\n');
+  $('#team-emails').value = a.emails.join('\n');
+  $('#team-admins').value = a.admins.join('\n');
+  $('#team-first').classList.toggle('hidden', !!ACCESS);
+  $('#team-dlg').showModal();
+};
+$('#team-cancel').onclick = () => $('#team-dlg').close();
+$('#team-form').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const admins = lines($('#team-admins').value);
+  if (!admins.includes(myEmail())) admins.unshift(myEmail());
+  const data = { open: $('#team-open').checked, admins, domains: lines($('#team-domains').value).filter((d) => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(d)), emails: lines($('#team-emails').value).filter((e) => EMAIL_RE.test(e)), updated: serverTimestamp() };
+  try {
+    if (ACCESS) await updateDoc(accessRef(), data);
+    else await setDoc(accessRef(), { ...data, admins: [myEmail()] }).then(() => (admins.length > 1 ? updateDoc(accessRef(), data) : null));
+    $('#team-dlg').close();
+    toast(data.open ? 'Anyone who signs in can create projects.' : 'Saved. Only the listed people and domains can create projects.');
+    loadAccess();
+  } catch (e) { toast(niceError(e)); }
+};
 
 // ---------- Editor extensions: marks for comments and tracked changes ----------
 const setMarks = StateEffect.define();
@@ -477,6 +524,8 @@ const marksField = StateField.define({
 });
 
 // Track changes ("suggesting" mode): deletions are kept and marked, insertions are marked.
+// one completion source for the whole session: CodeMirror matches sources by identity
+const LATEX_COMPLETE = [{ autocomplete: latexCompletions(() => (P ? [...P.files.values()] : [])) }];
 const trackFilter = EditorState.transactionFilter.of((tr) => {
   if (!tr.docChanged || !P || !P.meta?.track || P.readOnly) return tr;
   if (!(tr.isUserEvent('input') || tr.isUserEvent('delete') || tr.isUserEvent('move'))) return tr;
@@ -749,9 +798,27 @@ function startFileSync(p, fid, name) {
     if (!pending.length) return;
     const u = Y.mergeUpdates(pending);
     pending = [];
+    SAVE.dirty.delete(F);
     const r = doc(col);
     F.seen.add(r.id);
-    setDoc(r, { u: Bytes.fromUint8Array(u), t: serverTimestamp() }).catch((e) => toast(`Could not save: ${niceError(e)}`));
+    SAVE.inflight++;
+    SAVE.since ||= Date.now();
+    renderSave();
+    setDoc(r, { u: Bytes.fromUint8Array(u), t: serverTimestamp() })
+      .then(() => { if (SAVE.errorFile === F) { SAVE.error = null; SAVE.errorFile = null; } })
+      .catch((e) => {
+        F.seen.delete(r.id);
+        SAVE.error = niceError(e);
+        SAVE.errorFile = F;
+        if (e?.code !== 'permission-denied' && P?.files.get(fid) === F) {
+          // keep the edit and try again (e.g. the daily quota ran out or the network failed)
+          pending.unshift(u);
+          SAVE.dirty.add(F);
+          clearTimeout(timer);
+          timer = setTimeout(flush, 30_000);
+        }
+      })
+      .finally(() => { SAVE.inflight--; if (!SAVE.inflight) SAVE.since = 0; renderSave(); });
     maybeCompact();
     maybeAutoVersion();
   };
@@ -759,6 +826,8 @@ function startFileSync(p, fid, name) {
   ydoc.on('update', (u, origin) => {
     if (origin === 'remote') return;
     pending.push(u);
+    SAVE.dirty.add(F);
+    renderSave();
     if (!timer) timer = setTimeout(flush, FLUSH_MS);
   });
 
@@ -912,6 +981,7 @@ function mountEditor(F) {
         ])),
         basicSetup,
         StreamLanguage.define(stex),
+        EditorState.languageData.of(() => LATEX_COMPLETE),
         EditorView.lineWrapping,
         themeComp.of(themeExt()),
         fontComp.of(fontExt()),
@@ -923,9 +993,12 @@ function mountEditor(F) {
         EditorView.updateListener.of((u) => {
           for (const tr of u.transactions) for (const e of tr.effects) if (e.is(trackEffect)) recordTracked(F, e.value);
           if (u.docChanged && u.transactions.some((t) => t.isUserEvent('input') || t.isUserEvent('delete'))) scheduleAuto();
-          if (u.selectionSet || u.docChanged) updateStatus();
+          if (u.selectionSet || u.docChanged) { updateStatus(); markOutline(); }
+          if (u.docChanged) scheduleOutline();
         }),
         EditorView.domEventHandlers({
+          paste: (e, view) => pasteImages([...(e.clipboardData?.files || [])], view, null, e),
+          drop: (e, view) => pasteImages([...(e.dataTransfer?.files || [])], view, view.posAtCoords({ x: e.clientX, y: e.clientY }), e),
           click: (e, view) => {
             const mk = e.target.closest?.('[data-mk]');
             if (!mk) return false;
@@ -1079,6 +1152,26 @@ function buildTree() {
   return root;
 }
 
+// ---------- Save status ----------
+// Edits are stored in this browser first (Firestore's offline cache) and then uploaded.
+const SAVE = { dirty: new Set(), inflight: 0, since: 0, error: null, errorFile: null };
+function renderSave() {
+  const el = $('#save-state');
+  if (!el) return;
+  const busy = SAVE.dirty.size > 0 || SAVE.inflight > 0;
+  let cls = 'ok', icon = 'check', text = 'Saved', title = 'All changes are saved to the cloud.';
+  if (SAVE.error && busy) { cls = 'err'; icon = 'error'; text = 'Not saved'; title = `${SAVE.error} Your changes are kept in this browser and will be retried. Don't clear your browser data.`; }
+  else if (busy && !navigator.onLine) { cls = 'warn'; icon = 'warning'; text = 'Offline'; title = 'You are offline. Changes are kept in this browser and upload automatically when you are back online.'; }
+  else if (SAVE.inflight && SAVE.since && Date.now() - SAVE.since > 8000) { cls = 'warn'; icon = 'warning'; text = 'Waiting to sync…'; title = 'The connection is slow or interrupted. Changes are kept in this browser and will upload automatically.'; }
+  else if (busy) { cls = 'busy'; icon = null; text = 'Saving…'; title = 'Uploading your latest changes.'; }
+  el.className = `save-state ${cls}`;
+  el.title = title;
+  el.innerHTML = `${icon ? ic(icon) : '<span class="spin-dot"></span>'}<span class="lbl"> ${text}</span>`;
+}
+setInterval(renderSave, 2000);
+window.addEventListener('online', renderSave);
+window.addEventListener('offline', renderSave);
+
 // ---------- Editor tabs ----------
 function saveTabs() {
   localStorage.setItem(`tt-tabs-${P.pid}`, JSON.stringify(P.tabs));
@@ -1116,6 +1209,7 @@ $('#tabs').addEventListener('auxclick', (e) => { const t = e.target.closest('.ta
 function renderFiles() {
   if (!P) return;
   renderTabs();
+  scheduleOutline();
   const mainFid = P.meta?.mainFile;
   const ro = P.readOnly;
   const html = [];
@@ -1319,6 +1413,36 @@ async function uploadFiles(list, folder) {
   toast(`Uploaded ${done} file(s).${problems.length ? ` Notes: ${problems.join('; ')}` : ''}`, problems.length ? 9000 : 3000);
 }
 
+// Paste or drop images into the editor: upload them to figures/ and insert a figure block
+function pasteImages(files, view, pos, e) {
+  const imgs = files.filter((f) => /^image\/(png|jpe?g|gif|webp|svg\+xml)$/.test(f.type) || f.type === 'application/pdf');
+  if (!imgs.length || !P || P.readOnly) return false;
+  e.preventDefault();
+  e.stopPropagation();
+  const taken = new Set([...P.files.values()].map((F) => F.name));
+  const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
+  const list = imgs.map((file, i) => {
+    const extn = file.type === 'application/pdf' ? 'pdf' : file.type === 'image/svg+xml' ? 'svg' : file.type.split('/')[1].replace('jpeg', 'jpg');
+    let base = file.name && file.name !== 'image.png' ? cleanPath(file.name.replace(/\.[^.]+$/, '')).replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') : '';
+    if (!base) base = `pasted-${stamp}${imgs.length > 1 ? `-${i + 1}` : ''}`;
+    let name = `figures/${base}.${extn}`;
+    for (let n = 2; taken.has(name); n++) name = `figures/${base}-${n}.${extn}`;
+    taken.add(name);
+    return { file: new File([file], name.slice(8), { type: file.type }), path: name.slice(8), name, label: base.toLowerCase() };
+  });
+  const at = pos ?? view.state.selection.main.head;
+  const line = view.state.doc.lineAt(at);
+  const insertAt = line.text.trim() ? line.to : line.from;
+  const block = list.map((x) => `\\begin{figure}[htbp]\n  \\centering\n  \\includegraphics[width=0.8\\linewidth]{${x.name}}\n  \\caption{}\n  \\label{fig:${x.label}}\n\\end{figure}`).join('\n');
+  const text = `${line.text.trim() ? '\n' : ''}${block}\n`;
+  const capPos = insertAt + text.indexOf('\\caption{') + 9;
+  view.dispatch({ changes: { from: insertAt, insert: text }, selection: { anchor: capPos }, scrollIntoView: true, userEvent: 'input.paste' });
+  uploadFiles(list.map(({ file, path }) => ({ file, path })), 'figures');
+  const main = P.files.get(P.meta?.mainFile);
+  if (main?.ytext && !/\\usepackage(\[[^\]]*\])?\{[^}]*graphicx/.test(main.ytext.toString())) toast('Tip: add \\usepackage{graphicx} to your main file to show images.', 6000);
+  return true;
+}
+
 // ---------- Project actions ----------
 $('#proj-name').onclick = async () => {
   if (!P?.meta || P.readOnly) return;
@@ -1326,15 +1450,110 @@ $('#proj-name').onclick = async () => {
   if (n && n !== P.meta.name) updateDoc(projDoc(P.pid), { name: n.slice(0, 200) }).catch((e) => toast(niceError(e)));
 };
 
-async function downloadZip() {
-  if (!P) return;
+// all files of the open project as { path: bytes }
+async function currentProjectFiles() {
   const files = {};
   for (const F of P.files.values()) {
     if (F.folder) continue;
-    if (!F.loaded) return toast('Still loading files, try again in a second');
+    if (!F.loaded) throw new Error('Still loading files, try again in a second');
     files[F.name] = F.binary ? await getBytes(F) : new TextEncoder().encode(F.ytext.toString());
   }
-  downloadBlob(new Blob([zipSync(files, { level: 6 })], { type: 'application/zip' }), `${safeName(P.meta.name)}.zip`);
+  return files;
+}
+async function downloadZip() {
+  if (!P) return;
+  try {
+    const files = await currentProjectFiles();
+    downloadBlob(new Blob([zipSync(files, { level: 6 })], { type: 'application/zip' }), `${safeName(P.meta.name)}.zip`);
+  } catch (e) { toast(e.message); }
+}
+// files of any project you are a member of, without opening it
+async function readProjectFiles(pid) {
+  const files = {};
+  for (const d of (await getDocs(filesCol(pid))).docs) {
+    const x = d.data();
+    if (x.folder) continue;
+    if (x.binary) {
+      files[x.name] = await getBytes({ pid, fid: d.id, name: x.name, data: x.data, size: x.size, hash: x.hash });
+    } else {
+      const ydoc = new Y.Doc();
+      for (const u of (await getDocs(updatesCol(pid, d.id))).docs) { try { Y.applyUpdate(ydoc, u.data().u.toUint8Array()); } catch { /* skip bad update */ } }
+      files[x.name] = new TextEncoder().encode(ydoc.getText('t').toString());
+      ydoc.destroy();
+    }
+  }
+  return files;
+}
+$('#btn-backup-all').onclick = async () => {
+  const btn = $('#btn-backup-all');
+  btn.disabled = true;
+  try {
+    const list = (await getDocs(query(collection(db, 'projects'), where('members', 'array-contains', myEmail())))).docs;
+    const all = {};
+    const used = new Set();
+    for (let i = 0; i < list.length; i++) {
+      const name = list[i].data().name || list[i].id;
+      toast(`Backing up ${i + 1}/${list.length}: ${name}…`, 60000);
+      let folder = safeName(name);
+      for (let n = 2; used.has(folder); n++) folder = `${safeName(name)}-${n}`;
+      used.add(folder);
+      const files = await readProjectFiles(list[i].id);
+      for (const [p, b] of Object.entries(files)) all[`${folder}/${p}`] = b;
+    }
+    downloadBlob(new Blob([zipSync(all, { level: 6 })], { type: 'application/zip' }), `TeXTogether-backup-${new Date().toISOString().slice(0, 10)}.zip`);
+    toast(`Backed up ${list.length} project(s).`);
+  } catch (e) { toast(`Backup failed: ${niceError(e)}`, 8000); }
+  btn.disabled = false;
+};
+
+// ---------- GitHub sync ----------
+const ghToken = () => localStorage.getItem('tt-gh-token') || '';
+function ghSettings() {
+  const g = P.meta.github || {};
+  return { repo: g.repo || '', branch: g.branch || 'main' };
+}
+async function saveGhSettings() {
+  const repo = parseRepo($('#gh-repo').value);
+  if ($('#gh-repo').value.trim() && !repo) return toast('Repository should look like owner/name or https://github.com/owner/name');
+  const branch = $('#gh-branch').value.trim() || 'main';
+  const tok = $('#gh-token').value.trim();
+  if (tok) localStorage.setItem('tt-gh-token', tok);
+  if (!P.readOnly && (repo !== ghSettings().repo || branch !== ghSettings().branch)) await updateDoc(projDoc(P.pid), { github: { repo: repo || '', branch } }).catch((e) => toast(niceError(e)));
+  return { repo, branch, token: tok || ghToken() };
+}
+async function ghPush() {
+  const cfg = await saveGhSettings();
+  if (!cfg?.repo || !cfg.token) return toast('Enter the repository and your GitHub token first.');
+  const message = prompt('Describe this version (commit message)', `Update from TeXTogether (${displayName(user)})`);
+  if (message == null) return;
+  const st = { set textContent(v) { const e = $('#gh-status'); if (e) e.textContent = v; }, set innerHTML(v) { const e = $('#gh-status'); if (e) e.innerHTML = v; } };
+  try {
+    st.textContent = 'Pushing…';
+    const r = await pushToGitHub({ ...cfg, message: message || 'Update from TeXTogether', files: await currentProjectFiles(), onProgress: (m) => { st.textContent = m; } });
+    st.innerHTML = r.changed || r.removed ? `Pushed: ${r.changed} changed, ${r.removed} removed. <a href="${esc(r.url)}" target="_blank" rel="noopener">View on GitHub</a>` : 'Nothing to push: GitHub already has this version.';
+  } catch (e) { st.textContent = e.message; }
+}
+async function ghPull() {
+  const cfg = await saveGhSettings();
+  if (!cfg?.repo || !cfg.token) return toast('Enter the repository and your GitHub token first.');
+  if (P.readOnly) return toast('Only editors can pull into the project.');
+  if (!confirm(`Pull ${cfg.repo} (${cfg.branch}) into this project?\n\nFiles that exist in both are replaced with the GitHub version (you can restore old versions from History). Files only in this project are kept.`)) return;
+  const st = { set textContent(v) { const e = $('#gh-status'); if (e) e.textContent = v; } };
+  try {
+    st.textContent = 'Pulling…';
+    const files = await pullFromGitHub({ ...cfg, onProgress: (m) => { st.textContent = m; } });
+    const dec = new TextDecoder();
+    const list = [];
+    for (const [path, bytes] of Object.entries(files)) {
+      const F = [...P.files.values()].find((G) => G.name === path);
+      if (F?.ytext && F.ytext.toString() === dec.decode(bytes)) continue;
+      if (F?.binary && F.hash && F.hash === await sha256(bytes)) continue;
+      list.push({ file: new File([bytes], path.split('/').pop()), path });
+    }
+    if (!list.length) { st.textContent = 'Already up to date.'; return; }
+    await uploadFiles(list, '');
+    st.textContent = `Pulled ${list.length} changed file(s) from GitHub.`;
+  } catch (e) { st.textContent = e.message; }
 }
 
 // Which file gets compiled: the open .tex file if it is a complete document (has its own
@@ -1494,7 +1713,7 @@ async function compileOnServer(mode) {
       fd.append('blob', new Blob([e.bytes || await getBytes(e.F)]), e.hash);
     }
     if (sent.size) $('#compiling').textContent = `Uploading ${sent.size} file(s)…`;
-    const res = await serverFetch('/compile', { method: 'POST', body: fd });
+    const res = await serverFetch('/compile', { method: 'POST', body: fd, headers: { 'X-Project-Id': P.pid } });
     $('#compiling').textContent = 'Compiling…';
     if (res.status === 409) { missing = (await res.json()).missing; continue; }
     result = await res.json();
@@ -1627,22 +1846,101 @@ function setLog(text, failedCompile = false) {
     <details><summary>Raw log</summary><pre>${esc(text)}</pre></details>`;
   if (failedCompile) showPdfTab('log');
 }
+// ---------- Phone layout: one pane at a time ----------
+const isPhone = () => matchMedia('(max-width: 760px)').matches;
+function setPane(pane) {
+  document.body.dataset.pane = pane;
+  document.querySelectorAll('#mobile-nav button').forEach((b) => b.classList.toggle('on', b.dataset.pane === pane));
+  if (pane === 'editor') P?.view?.requestMeasure();
+}
+setPane('editor');
+$('#mobile-nav').onclick = (e) => { const b = e.target.closest('button[data-pane]'); if (b) setPane(b.dataset.pane); };
+$('#file-list').addEventListener('click', (ev) => {
+  const li = ev.target.closest('li[data-fid]');
+  if (li && !ev.target.closest('[data-act]') && isPhone()) setPane('editor');
+});
+$('#btn-compile').addEventListener('click', () => { if (isPhone()) setPane('pdf'); });
+
+// open a file and put the cursor on a line (select: highlight the whole line)
+function goToLine(F, lineNo, select = true) {
+  if (isPhone()) setPane('editor');
+  selectFile(F.fid);
+  let tries = 0;
+  const go = () => {
+    if (!P.view || P.active !== F.fid) { if (tries++ < 50) setTimeout(go, 100); return; }
+    if (!lineNo) return;
+    const line = P.view.state.doc.line(Math.max(1, Math.min(lineNo, P.view.state.doc.lines)));
+    P.view.dispatch({ selection: select ? { anchor: line.from, head: line.to } : { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 40 }) });
+    P.view.focus();
+  };
+  go();
+}
 $('#logview').onclick = (ev) => {
   const it = ev.target.closest('.log-item');
   if (!it || it.dataset.i == null) return;
   const e = P.logEntries[+it.dataset.i];
   const F = fileFromLog(e.file);
-  if (!F) return;
-  selectFile(F.fid);
-  const go = () => {
-    if (!P.view || P.active !== F.fid) return setTimeout(go, 100);
-    if (!e.line) return;
-    const line = P.view.state.doc.line(Math.min(e.line, P.view.state.doc.lines));
-    P.view.dispatch({ selection: { anchor: line.from, head: line.to }, scrollIntoView: true });
-    P.view.focus();
-  };
-  go();
+  if (F) goToLine(F, e.line);
 };
+
+// ---------- Outline ----------
+// Sections of the compiled document, following \input / \include from the main file.
+const OUTLINE_LEVEL = { part: 0, chapter: 1, section: 2, subsection: 3, subsubsection: 4, paragraph: 5, frametitle: 3 };
+function findTexFile(name) {
+  const n = name.trim().replace(/^\.\//, '');
+  return [...P.files.values()].find((F) => !F.folder && !F.binary && F.ytext && (F.name === n || F.name === `${n}.tex`));
+}
+function buildOutline() {
+  const root = compileTarget();
+  const out = [];
+  const seen = new Set();
+  const walk = (F, depth) => {
+    if (!F || seen.has(F.fid) || depth > 10 || !F.ytext) return;
+    seen.add(F.fid);
+    const lines = F.ytext.toString().split('\n');
+    lines.forEach((raw, i) => {
+      const line = raw.replace(/(^|[^\\])%.*$/, '$1');
+      const re = /\\(part|chapter|section|subsection|subsubsection|paragraph|frametitle)\*?\s*(?:\[[^\]]*\])?\s*\{((?:[^{}]|\{[^{}]*\})*)\}|\\begin\{frame\}(?:\[[^\]]*\])?\{((?:[^{}]|\{[^{}]*\})*)\}|\\(input|include|subfile)\{([^}]+)\}/g;
+      for (const m of line.matchAll(re)) {
+        if (m[1]) out.push({ level: OUTLINE_LEVEL[m[1]], title: m[2].replace(/\\[A-Za-z]+\s*/g, '').replace(/[{}$]/g, '').trim() || '(untitled)', F, line: i + 1 });
+        else if (m[3] != null) out.push({ level: 3, title: m[3].replace(/[{}$\\]/g, '').trim() || '(frame)', F, line: i + 1 });
+        else walk(findTexFile(m[5]), depth + 1);
+      }
+    });
+  };
+  walk(root, 0);
+  return out;
+}
+let outlineTimer = null;
+function scheduleOutline() { clearTimeout(outlineTimer); outlineTimer = setTimeout(renderOutline, 400); }
+function renderOutline() {
+  if (!P || !$('#outline-list')) return;
+  const items = buildOutline();
+  P.outline = items;
+  const min = Math.min(...items.map((x) => x.level));
+  $('#outline-list').innerHTML = items.length
+    ? items.map((x, i) => `<li data-i="${i}" style="--d:${x.level - min}" title="${esc(x.F.name)}, line ${x.line}">${esc(x.title)}</li>`).join('')
+    : '<li class="muted small empty">No sections yet</li>';
+  markOutline();
+}
+function markOutline() {
+  if (!P?.outline || !P.view) return;
+  const cur = P.view.state.doc.lineAt(P.view.state.selection.main.head).number;
+  let best = -1;
+  P.outline.forEach((x, i) => { if (x.F.fid === P.active && x.line <= cur) best = i; });
+  document.querySelectorAll('#outline-list li').forEach((li) => li.classList.toggle('here', +li.dataset.i === best));
+}
+$('#outline-list').onclick = (e) => {
+  const li = e.target.closest('li[data-i]');
+  if (!li) return;
+  const x = P.outline[+li.dataset.i];
+  if (x) goToLine(x.F, x.line, false);
+};
+$('#outline-head').onclick = () => {
+  const open = !document.querySelector('.outline').classList.toggle('closed');
+  localStorage.setItem('tt-outline', open ? '1' : '0');
+};
+if (localStorage.getItem('tt-outline') === '0') document.querySelector('.outline')?.classList.add('closed');
 
 function showPdfTab(tab) {
   $('#tab-pdf').classList.toggle('active', tab === 'pdf');
@@ -1702,13 +2000,19 @@ function renderPanel() {
   if (!P?.panel) return;
   $('#side-title').textContent = PANEL_TITLES[P.panel];
   const body = $('#side-body');
-  const keep = body.querySelector('textarea, input[type=text]');
-  const draft = keep ? { cls: keep.className, val: keep.value, focus: document.activeElement === keep } : null;
+  // keep what the user was typing (and status lines) across re-renders
+  const sel = (el) => (el.id ? `#${el.id}` : el.classList.length && !el.dataset.cid ? `.${el.classList[0]}` : null);
+  const drafts = [...body.querySelectorAll('textarea, input[type=text], input[type=password]')]
+    .map((el) => ({ s: sel(el), val: el.value, focus: document.activeElement === el, a: el.selectionStart, b: el.selectionEnd })).filter((d) => d.s && (d.val || d.focus));
+  const status = body.querySelector('#gh-status')?.innerHTML;
   ({ comments: renderComments, review: renderReview, history: renderHistory, chat: renderChat, settings: renderSettings })[P.panel](body);
-  if (draft) {
-    const el = body.querySelector(`.${draft.cls.split(' ')[0]}`);
-    if (el) { el.value = draft.val; if (draft.focus) el.focus(); }
+  for (const d of drafts) {
+    const el = body.querySelector(d.s);
+    if (!el) continue;
+    if (d.val) el.value = d.val;
+    if (d.focus) { el.focus(); try { el.setSelectionRange(d.a, d.b); } catch {} }
   }
+  if (status && body.querySelector('#gh-status')) body.querySelector('#gh-status').innerHTML = status;
 }
 
 // Comments
@@ -1735,7 +2039,7 @@ function renderComments(body) {
   body.innerHTML = `
     ${!P.canComment ? '<p class="muted small">You can view comments but not add them (view-only access).</p>' : ''}
     ${F && !F.binary && P.canComment ? `<div class="new-cmt">
-      <textarea class="cmt-input" rows="2" placeholder="Select text in the editor, then write a comment…"></textarea>
+      <textarea class="cmt-input" rows="2" placeholder="Select text in the editor, then write a comment… (type @ to mention someone)"></textarea>
       <div class="row end"><button class="primary" id="cmt-add">Comment on selection</button></div>
     </div>` : ''}
     ${here.filter((c) => !c.resolved).map(card).join('') || '<p class="muted small">No open comments in this file.</p>'}
@@ -1743,13 +2047,15 @@ function renderComments(body) {
     <label class="chk small"><input type="checkbox" id="show-resolved" ${showResolved ? 'checked' : ''}> Show resolved</label>
     ${showResolved ? here.filter((c) => c.resolved).map(card).join('') : ''}`;
   $('#cmt-add')?.addEventListener('click', addComment);
+  body.querySelectorAll('.cmt-input, .reply-input').forEach(mentionHelper);
   $('#show-resolved').onchange = (e) => { P.showResolved = e.target.checked; renderPanel(); };
   body.querySelectorAll('.reply-input').forEach((inp) => {
     inp.onkeydown = async (e) => {
       if (e.key !== 'Enter' || !inp.value.trim()) return;
       const text = inp.value.trim();
       inp.value = '';
-      await updateDoc(doc(commentsCol(P.pid), inp.dataset.cid), { replies: arrayUnion({ text, by: user.uid, name: P.me.name, ts: Date.now() }) }).catch((er) => toast(niceError(er)));
+      const ok = await updateDoc(doc(commentsCol(P.pid), inp.dataset.cid), { replies: arrayUnion({ text, by: user.uid, email: myEmail(), name: P.me.name, ts: Date.now() }) }).then(() => true, (er) => toast(niceError(er)));
+      if (ok) notify(inp.dataset.cid, 'reply', text);
     };
   });
   body.onclick = async (e) => {
@@ -1781,12 +2087,69 @@ async function addComment() {
   if (sel.empty) return toast('First select the text you want to comment on.');
   if (!text) return toast('Write your comment first.');
   try {
-    await setDoc(doc(commentsCol(P.pid)), {
+    const ref = doc(commentsCol(P.pid));
+    await setDoc(ref, {
       fid: F.fid, from: relEnc(F, sel.from, 0), to: relEnc(F, sel.to, -1), quote: P.view.state.sliceDoc(sel.from, sel.to).slice(0, 500),
-      text, by: user.uid, name: P.me.name, color: P.me.color, ts: serverTimestamp(), resolved: false, replies: [],
+      text, by: user.uid, byEmail: myEmail(), name: P.me.name, color: P.me.color, ts: serverTimestamp(), resolved: false, replies: [],
     });
     $('#side-body .cmt-input').value = '';
+    notify(ref.id, 'comment', text);
   } catch (e) { toast(niceError(e)); }
+}
+
+// ---------- @mentions and email notifications ----------
+// "@bob" or "@bob@iitb.ac.in" mentions a project member; the compile server emails mentioned people,
+// and the comment's author when someone replies.
+function mentionedEmails(text) {
+  const out = new Set();
+  for (const m of text.matchAll(/(^|[\s(])@([\w.+-]+(?:@[\w-]+(?:\.[\w-]+)+)?)/g)) {
+    const t = m[2].toLowerCase().replace(/\.$/, '');
+    const hit = P.meta.members.find((e) => e === t) || P.meta.members.find((e) => e.split('@')[0] === t);
+    if (hit) out.add(hit);
+  }
+  return [...out];
+}
+async function notify(commentId, kind, text) {
+  if (!compilerUrl()) return;
+  const c = P.comments.get(commentId);
+  const people = new Set(mentionedEmails(text));
+  if (kind === 'reply' && c?.byEmail) people.add(c.byEmail);
+  people.delete(myEmail());
+  if (!people.size) return;
+  try {
+    const r = await (await serverFetch('/notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId: P.pid, commentId, kind, inviterName: displayName(user) }) })).json();
+    if (r.sent?.length) toast(`Notified ${r.sent.join(', ')} by email`);
+  } catch { /* email not set up on the server */ }
+}
+// suggestions while typing "@name" in a comment box
+function mentionHelper(input) {
+  const box = document.createElement('div');
+  box.className = 'mention-box hidden';
+  input.after(box);
+  const update = () => {
+    const before = input.value.slice(0, input.selectionStart);
+    const m = before.match(/(?:^|[\s(])@([\w.+-]*)$/);
+    const q = m ? m[1].toLowerCase() : null;
+    const list = q == null ? [] : P.meta.members.filter((e) => e !== myEmail() && e.includes(q)).slice(0, 6);
+    box.classList.toggle('hidden', !list.length);
+    box.innerHTML = list.map((e) => `<button type="button" data-e="${esc(e)}">@${esc(e.split('@')[0])} <span class="muted">${esc(e)}</span></button>`).join('');
+  };
+  input.addEventListener('input', update);
+  input.addEventListener('blur', () => setTimeout(() => box.classList.add('hidden'), 200));
+  box.addEventListener('mousedown', (e) => {
+    const b = e.target.closest('button[data-e]');
+    if (!b) return;
+    e.preventDefault();
+    const email = b.dataset.e;
+    const local = email.split('@')[0];
+    const unique = P.meta.members.filter((x) => x.split('@')[0] === local).length === 1;
+    const pos = input.selectionStart;
+    const before = input.value.slice(0, pos).replace(/@([\w.+-]*)$/, `@${unique ? local : email} `);
+    input.value = before + input.value.slice(pos);
+    input.selectionStart = input.selectionEnd = before.length;
+    box.classList.add('hidden');
+    input.focus();
+  });
 }
 
 // Review (track changes)
@@ -1934,10 +2297,18 @@ function renderSettings(body) {
     <h4>Tools</h4>
     <div class="col">
       <button id="set-wc">${ic('hash')} Word count</button>
+      <button id="set-grammar" title="Check spelling and grammar of the open file with LanguageTool">${ic('check')} Check grammar</button>
       <button id="set-pdf">${ic('download')} Download PDF</button>
       <button id="set-zip">${ic('archive')} Download source (.zip)</button>
       <button id="set-reset-compiler" title="Try reading compiler output directly again">${ic('reset')} Reset compiler mode</button>
     </div>
+    <h4>GitHub backup</h4>
+    <p class="muted small">Save versions of this project to a GitHub repository, and pull changes made there. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Create a token</a>: choose <i>Only select repositories</i> → your repo → <i>Contents: Read and write</i>.</p>
+    <label class="field col-field">Repository <input type="text" id="gh-repo" placeholder="owner/repo-name" value="${esc(ghSettings().repo)}" ${ro}></label>
+    <label class="field col-field">Branch <input type="text" id="gh-branch" placeholder="main" value="${esc(ghSettings().branch)}" ${ro}></label>
+    <label class="field col-field">Your token (kept only in this browser) <input type="password" id="gh-token" placeholder="${ghToken() ? 'saved ✓ (paste to replace)' : 'github_pat_…'}" autocomplete="off"></label>
+    <div class="row"><button id="gh-push">${ic('upload')} Push to GitHub</button><button id="gh-pull" ${ro}>${ic('download')} Pull from GitHub</button></div>
+    <p class="muted small" id="gh-status"></p>
     <h4>Keyboard shortcuts</h4>
     <table class="keys small">
       <tr><td><kbd>Ctrl/⌘</kbd>+<kbd>S</kbd></td><td>Compile</td></tr>
@@ -1973,8 +2344,12 @@ function renderSettings(body) {
   $('#set-keys').onchange = (e) => { settings.keys = e.target.value; saveSettings(); reconfigureEditor(); };
   $('#set-spell').onchange = (e) => { settings.spell = e.target.checked; saveSettings(); reconfigureEditor(); };
   $('#set-wc').onclick = wordCount;
+  $('#set-grammar').onclick = grammarCheck;
   $('#set-pdf').onclick = () => $('#btn-download').click();
   $('#set-zip').onclick = downloadZip;
+  $('#gh-push').onclick = ghPush;
+  $('#gh-pull').onclick = ghPull;
+  $('#gh-repo').onchange = $('#gh-branch').onchange = saveGhSettings;
   $('#set-reset-compiler').onclick = () => { localStorage.removeItem('tt-compile-mode'); P.compileMode = null; updateStatus(); toast('Compiler mode reset. Compile again.'); };
 }
 $('#btn-menu').onclick = () => (P?.panel === 'settings' ? closePanel() : openPanel('settings'));
@@ -1996,6 +2371,36 @@ function wordCount() {
   $('#wc-dlg').showModal();
 }
 $('#wc-close').onclick = () => $('#wc-dlg').close();
+
+// ---------- Grammar check (LanguageTool) ----------
+async function grammarCheck() {
+  const F = P.files.get(P.active);
+  if (!P.view || !F?.ytext || !/\.(tex|txt|md)$/i.test(F.name)) return toast('Open a .tex file first.');
+  if (localStorage.getItem('tt-lt-ok') !== '1') {
+    if (!confirm('The grammar check sends the text of this file to LanguageTool (languagetool.org), a free grammar service, and does not keep it.\n\nContinue?')) return;
+    localStorage.setItem('tt-lt-ok', '1');
+  }
+  const view = P.view;
+  const text = view.state.doc.toString();
+  const lang = localStorage.getItem('tt-lt-lang') || 'auto';
+  try {
+    toast('Checking grammar…', 60000);
+    const issues = await checkGrammar(text, { language: lang, url: localStorage.getItem('tt-lt-url') || undefined, onProgress: (i, n) => n > 1 && toast(`Checking grammar… part ${i} of ${n}`, 60000) });
+    if (P?.view !== view) return;
+    // the text may have changed while checking: keep only issues whose text is unchanged
+    const cur = view.state.doc;
+    const diags = issues.filter((x) => x.to <= cur.length && cur.sliceString(x.from, x.to) === text.slice(x.from, x.to)).map((x) => ({
+      from: x.from, to: x.to,
+      severity: x.type === 'style' ? 'info' : 'warning',
+      source: x.type === 'spelling' ? 'Spelling' : x.type === 'style' ? 'Style' : 'Grammar',
+      message: x.message,
+      actions: x.replacements.map((r) => ({ name: r || '(remove)', apply: (v, from, to) => v.dispatch({ changes: { from, to, insert: r }, userEvent: 'input' }) })),
+    }));
+    view.dispatch(setDiagnostics(view.state, diags));
+    toast(diags.length ? `${diags.length} possible issue(s) underlined. Hover one for suggestions, or press Ctrl+Shift+M for the list.` : 'No grammar or spelling issues found.', 7000);
+    if (diags.length) openLintPanel(view);
+  } catch (e) { toast(e.message.includes('fetch') ? 'Could not reach the grammar checker.' : e.message, 7000); }
+}
 
 // ---------- Sharing ----------
 const dlg = $('#share-dlg');
@@ -2098,9 +2503,11 @@ $('#btn-add-members').onclick = async () => {
   $('#share-emails').value = '';
 };
 
-window.addEventListener('beforeunload', () => {
+window.addEventListener('beforeunload', (e) => {
   if (!P) return;
   P.files.forEach((F) => F.flush?.());
+  // writes already handed to Firestore are kept in this browser's offline cache; only failed ones would be lost
+  if (SAVE.error && SAVE.dirty.size) { e.preventDefault(); e.returnValue = ''; }
   flushChanges(P);
   if (P.presRef) deleteDoc(P.presRef).catch(() => {});
 });

@@ -56,17 +56,20 @@
       <b class="brand">TeXTogether</b>
       <span class="spacer"></span>
       <span id="me" class="muted small"></span>
+      <button id="btn-team" class="hidden" title="Choose who may create projects on this site">Team access</button>
       <button id="btn-logout">Sign out</button>
     </header>
     <main class="dash">
       <div class="dash-head">
         <h2>Your projects</h2>
         <div class="row">
+          <button id="btn-backup-all" title="Download every project you are a member of as one .zip"><svg class="i"><use href="#i-download"/></svg> Back up all projects</button>
           <button id="btn-import" title="Create a project from a .zip of LaTeX files"><svg class="i"><use href="#i-upload"/></svg> Upload .zip</button>
           <button id="btn-new" class="primary">+ New project</button>
         </div>
         <input type="file" id="zip-input" accept=".zip,application/zip" hidden>
       </div>
+      <p id="not-allowed" class="note hidden">You can open projects you are invited to. Creating new projects on this site is limited to the team; ask the site admin to add your email.</p>
       <ul id="project-list" class="project-list"></ul>
       <p id="no-projects" class="muted hidden">No projects yet. Create one, or ask a teammate to invite your email address.</p>
     </main>
@@ -78,6 +81,7 @@
       <a href="#/" class="back" title="All projects"><svg class="i"><use href="#i-arrow-left"/></svg><span class="lbl"> Projects</span></a>
       <b id="proj-name" class="proj-name" title="Click to rename"></b>
       <span id="role-badge" class="tag hidden">read-only</span>
+      <span id="save-state" class="save-state ok" title="All changes are saved to the cloud."></span>
       <span class="spacer"></span>
       <span id="online" class="online"></span>
       <button id="btn-compile" class="primary" title="Compile (Ctrl/Cmd + S)"><svg class="i fill"><use href="#i-play"/></svg><span class="lbl"> Compile</span></button>
@@ -101,6 +105,10 @@
         <input type="file" id="upload-input" multiple hidden>
         <ul id="file-list"></ul>
         <p class="muted small hint edit-only">Drag &amp; drop files or folders here to upload.<br><svg class="i fill star"><use href="#i-star"/></svg> = main file</p>
+        <div class="outline">
+          <div id="outline-head" class="outline-head" title="Show or hide the outline"><svg class="i chev"><use href="#i-chev-down"/></svg> Outline</div>
+          <ul id="outline-list"></ul>
+        </div>
       </aside>
       <div class="editor-col">
         <div id="tabs" class="tabs" role="tablist"></div>
@@ -133,6 +141,11 @@
         </div>
       </div>
     </div>
+    <nav id="mobile-nav" class="mobile-nav">
+      <button data-pane="files"><svg class="i"><use href="#i-folder"/></svg> Files</button>
+      <button data-pane="editor"><svg class="i"><use href="#i-file-text"/></svg> Editor</button>
+      <button data-pane="pdf"><svg class="i"><use href="#i-file"/></svg> PDF</button>
+    </nav>
   </section>
 
   <!-- New project dialog -->
@@ -147,6 +160,20 @@
   </dialog>
 
   <!-- Share dialog -->
+  <dialog id="team-dlg">
+    <form id="team-form">
+      <h3>Team access</h3>
+      <p id="team-first" class="note small">Nobody has set this up yet. You will become the admin of these settings.</p>
+      <p class="muted small">Decide who may <b>create projects</b> and use the compile server. Anyone can still open a project they were invited to.</p>
+      <label class="chk"><input type="radio" name="team-mode" id="team-open"> Anyone who signs in</label>
+      <label class="chk"><input type="radio" name="team-mode" id="team-limited"> Only these people</label>
+      <label class="field col-field">Email domains (one per line, e.g. <code>iitb.ac.in</code>)<textarea id="team-domains" rows="2" placeholder="iitb.ac.in"></textarea></label>
+      <label class="field col-field">Individual emails (e.g. teammates on Gmail)<textarea id="team-emails" rows="3" placeholder="friend@gmail.com"></textarea></label>
+      <label class="field col-field">Admins (can change these settings)<textarea id="team-admins" rows="2"></textarea></label>
+      <div class="row end"><button type="button" id="team-cancel">Cancel</button><button class="primary" type="submit">Save</button></div>
+    </form>
+  </dialog>
+
   <dialog id="share-dlg">
     <h3>Share project</h3>
     <div id="share-add">
