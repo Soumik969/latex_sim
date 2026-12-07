@@ -12,4 +12,4 @@ window.FIREBASE_CONFIG = {
 
 // Optional: address of your own compile server (see server/README.md), e.g. "https://textogether-compiler-xxxx.a.run.app".
 // Leave empty to use the free public compiler texlive.net (about 1 MB per compile).
-window.COMPILER_URL = "";
+window.COMPILER_URL = "https://129-225-112-247.sslip.io";
