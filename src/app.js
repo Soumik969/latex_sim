@@ -555,6 +555,7 @@ function openProject(pid) {
   const { color, light } = colorFor(user.uid);
   p.me = { name: displayName(user), color, colorLight: light };
   p.openFolders = new Set(JSON.parse(localStorage.getItem(`tt-open-${pid}`) || '[]'));
+  p.tabs = JSON.parse(localStorage.getItem(`tt-tabs-${pid}`) || '[]');
 
   const denied = () => {
     if (P !== p) return;
@@ -609,7 +610,8 @@ function startProjectListeners(p) {
     }
     if (!p.active || !p.files.has(p.active)) {
       const docs = [...p.files.values()].filter((F) => !F.folder);
-      const main = p.files.get(p.meta?.mainFile) || docs.find((F) => F.name === 'main.tex') || docs[0];
+      const last = p.files.get(localStorage.getItem(`tt-active-${pid}`));
+      const main = (last && !last.folder ? last : null) || p.files.get(p.meta?.mainFile) || docs.find((F) => F.name === 'main.tex') || docs[0];
       if (main) selectFile(main.fid);
     }
     renderFiles();
@@ -839,6 +841,8 @@ function selectFile(fid, force = false) {
   if (!P || !P.files.has(fid)) return;
   if (P.active === fid && !force) return;
   P.active = fid;
+  if (!P.tabs.includes(fid)) P.tabs.push(fid);
+  saveTabs();
   if (P.view) { P.view.destroy(); P.view = null; }
   const F = P.files.get(fid);
   if (F.binary) showBinary(F);
@@ -939,6 +943,12 @@ function updateStatus() {
   }
   if (P.readOnly) bits.push('<span class="pill">Read-only</span>');
   if (P.meta?.track) bits.push('<span class="pill track">Track changes ON</span>');
+  const target = P.files.size ? (() => {
+    const A = P.files.get(P.active);
+    if (P.view && A && A.fid !== P.meta?.mainFile && /\.tex$/i.test(A.name) && hasDocclass(P.view.state.doc.sliceString(0, 30000))) return A;
+    return P.files.get(P.meta?.mainFile);
+  })() : null;
+  if (target) bits.push(`<span class="muted" title="The open file is compiled when it has its own \\documentclass; otherwise the main file is.">compiles: ${esc(target.name)}</span>`);
   if (compilerUrl()) bits.push('<span class="muted">compiler: own server</span>');
   else if (P.compileMode === 'form') bits.push('<span class="muted">compiler: texlive.net (basic mode)</span>');
   else bits.push('<span class="muted">compiler: texlive.net</span>');
@@ -1059,8 +1069,43 @@ function buildTree() {
   return root;
 }
 
+// ---------- Editor tabs ----------
+function saveTabs() {
+  localStorage.setItem(`tt-tabs-${P.pid}`, JSON.stringify(P.tabs));
+  if (P.active) localStorage.setItem(`tt-active-${P.pid}`, P.active);
+}
+function closeTab(fid) {
+  P.tabs = P.tabs.filter((t) => P.files.has(t) && !P.files.get(t).folder);
+  const i = P.tabs.indexOf(fid);
+  if (i < 0 || P.tabs.length < 2) return;
+  P.tabs.splice(i, 1);
+  saveTabs();
+  if (P.active === fid) selectFile(P.tabs[Math.min(i, P.tabs.length - 1)]);
+  else renderTabs();
+}
+function renderTabs() {
+  if (!P) return;
+  // files may still be loading: hide unknown tabs instead of forgetting them
+  const tabs = P.tabs.filter((fid) => P.files.has(fid) && !P.files.get(fid).folder);
+  const target = compileTarget();
+  $('#tabs').innerHTML = tabs.map((fid) => {
+    const F = P.files.get(fid);
+    const base = F.name.split('/').pop();
+    const icon = F.fid === P.meta?.mainFile ? ic('star', 'star') : ic(F.binary && !F.largeText ? (isImageName(F.name) && F.mime !== 'application/pdf' ? 'image' : 'file') : 'file-text');
+    return `<div class="tab ${fid === P.active ? 'active' : ''} ${target && fid === target.fid ? 'compiles' : ''}" data-fid="${fid}" title="${esc(F.name)}${target && fid === target.fid ? ' (this file is compiled)' : ''}">
+      ${icon}<span class="tab-name">${esc(base)}</span>${tabs.length > 1 ? `<button class="tab-x icon" title="Close tab">${ic('x')}</button>` : ''}</div>`;
+  }).join('');
+  $('#tabs').querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+$('#tabs').addEventListener('click', (e) => {
+  const t = e.target.closest('.tab'); if (!t) return;
+  if (e.target.closest('.tab-x')) { e.stopPropagation(); closeTab(t.dataset.fid); } else selectFile(t.dataset.fid);
+});
+$('#tabs').addEventListener('auxclick', (e) => { const t = e.target.closest('.tab'); if (t && e.button === 1) { e.preventDefault(); closeTab(t.dataset.fid); } });
+
 function renderFiles() {
   if (!P) return;
+  renderTabs();
   const mainFid = P.meta?.mainFile;
   const ro = P.readOnly;
   const html = [];
@@ -1282,6 +1327,18 @@ async function downloadZip() {
   downloadBlob(new Blob([zipSync(files, { level: 6 })], { type: 'application/zip' }), `${safeName(P.meta.name)}.zip`);
 }
 
+// Which file gets compiled: the open .tex file if it is a complete document (has its own
+// \documentclass), otherwise the project's main file (chapters included with \input compile through it).
+const hasDocclass = (text) => /^[^%\n]*\\documentclass/m.test(text);
+function compileTarget() {
+  const A = P.files.get(P.active);
+  if (A && A.fid !== P.meta?.mainFile && !A.folder && !A.binary && A.ytext && /\.tex$/i.test(A.name) && hasDocclass(A.ytext.toString())) return A;
+  const M = P.files.get(P.meta?.mainFile);
+  if (M && !M.binary) return M;
+  return [...P.files.values()].find((F) => !F.folder && !F.binary && F.name.endsWith('.tex'));
+}
+const compiledFile = () => P.files.get(P.compiledFid) || P.files.get(P.meta?.mainFile);
+
 // ---------- Compile (texlive.net) ----------
 // The service accepts up to ~1 MB of text files with flat names, and the main file must be document.tex.
 // Folders are flattened (chapters/intro.tex → chapters__intro.tex) and references rewritten to match.
@@ -1292,8 +1349,9 @@ const flat = (p) => p.replaceAll('/', '__');
 
 async function buildCompileParts(scale = 1) {
   const files = [...P.files.values()].filter((F) => !F.folder);
-  const main = P.files.get(P.meta?.mainFile) && !P.files.get(P.meta.mainFile).binary ? P.files.get(P.meta.mainFile) : files.find((F) => F.name.endsWith('.tex'));
+  const main = compileTarget();
   if (!main) throw new Error('No main .tex file');
+  P.compiledFid = main.fid;
   const folders = new Set();
   for (const F of P.files.values()) {
     const parts = F.name.split('/');
@@ -1404,8 +1462,9 @@ async function serverFetch(pathname, opts = {}) {
 }
 async function compileOnServer(mode) {
   const files = [...P.files.values()].filter((F) => !F.folder);
-  const main = P.files.get(P.meta?.mainFile);
+  const main = compileTarget();
   if (!main || main.binary) throw new Error('Choose a main .tex file in ☰ Menu');
+  P.compiledFid = main.fid;
   const enc8 = new TextEncoder();
   const entries = [];
   for (const F of files) {
@@ -1529,9 +1588,9 @@ async function showPdf(blob) {
 
 // Map a file name from the log back to a project file
 function fileFromLog(name) {
-  if (!name || name === 'document.tex' || name === 'document') return P.files.get(P.meta?.mainFile);
+  if (!name || name === 'document.tex' || name === 'document') return compiledFile();
   const n = name.replace(/^\.\//, '');
-  const main = P.files.get(P.meta?.mainFile);
+  const main = compiledFile();
   if (P.compileMode === 'server' && main && (n === main.name)) return main;
   return [...P.files.values()].find((F) => !F.folder && (F.name === n || F.name === `${n}.tex` || flat(F.name) === n || flat(F.name) === `${n}.tex`));
 }

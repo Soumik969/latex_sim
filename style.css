@@ -241,3 +241,18 @@ button.link:hover { text-decoration: underline; background: transparent; }
 @keyframes hlfade { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
 .bigtext { white-space: pre-wrap; font-size: 12px; background: var(--bg); padding: 10px; border-radius: 6px; overflow: auto; }
 .col-field { flex-direction: column; align-items: stretch; }
+
+/* editor tabs */
+.tabs { display: flex; overflow-x: auto; flex: 0 0 auto; border-bottom: 1px solid var(--border); background: var(--bg); scrollbar-width: thin; }
+.tabs:empty { display: none; }
+.tab { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; border-right: 1px solid var(--border); color: var(--muted); max-width: 220px; position: relative; user-select: none; }
+.tab:hover { color: var(--text); }
+.tab.active { background: var(--panel); color: var(--text); }
+.tab.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--accent); }
+.tab .tab-name { overflow: hidden; text-overflow: ellipsis; }
+.tab .i { width: 14px; height: 14px; flex: none; }
+.tab .i.star { color: #e7a400; }
+.tab.compiles .tab-name { font-weight: 600; }
+.tab-x { padding: 2px; opacity: .5; border-radius: 4px; }
+.tab-x:hover { opacity: 1; background: var(--hover, rgba(127,127,127,.15)); }
+.tab:not(.active):not(:hover) .tab-x { visibility: hidden; }
