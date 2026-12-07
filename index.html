@@ -19,12 +19,33 @@
       <h1>TeXTogether</h1>
       <p class="muted">Collaborative LaTeX editing for our team</p>
       <button id="btn-google" class="primary wide">Sign in with Google</button>
-      <div class="or"><span>or get a sign-in link by email</span></div>
-      <form id="form-email" class="row">
-        <input type="email" id="login-email" placeholder="you@university.edu" required>
-        <button type="submit">Send link</button>
+      <div class="or"><span>or use email and password</span></div>
+      <form id="form-email" class="col">
+        <input type="email" id="login-email" placeholder="you@university.edu" autocomplete="email" required>
+        <input type="password" id="login-pass" placeholder="Password (min. 6 characters)" autocomplete="current-password" minlength="6" required>
+        <div class="row">
+          <button type="submit" class="primary">Sign in</button>
+          <button type="button" id="btn-signup">Create account</button>
+          <span class="spacer"></span>
+          <a href="#" id="btn-reset" class="small">Forgot password?</a>
+        </div>
       </form>
       <p id="login-msg" class="muted small"></p>
+    </div>
+  </section>
+
+  <!-- Verify email -->
+  <section id="view-verify" class="view center hidden">
+    <div class="card login">
+      <h2>Verify your email</h2>
+      <p>We sent a verification link to <b id="verify-email"></b>. Click it (check spam too), then press the button below.</p>
+      <div class="row">
+        <button id="btn-verified" class="primary">I've verified</button>
+        <button id="btn-resend">Resend email</button>
+        <span class="spacer"></span>
+        <button id="btn-verify-logout">Sign out</button>
+      </div>
+      <p id="verify-msg" class="muted small"></p>
     </div>
   </section>
 

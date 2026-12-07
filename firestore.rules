@@ -1,0 +1,55 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Signed in with a verified email (Google accounts are verified automatically;
+    // email/password accounts must click the verification link first).
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function me() { return request.auth.token.email.lower(); }
+    function isMember(pid) {
+      return signedIn() && me() in get(/databases/$(database)/documents/projects/$(pid)).data.members;
+    }
+
+    match /projects/{pid} {
+      allow read: if signedIn() && me() in resource.data.members;
+
+      allow create: if signedIn()
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.ownerEmail == me()
+        && request.resource.data.members == [me()]
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 200;
+
+      // Any member may rename, change settings and invite people.
+      // Only the owner may remove others; anyone may remove themselves (leave).
+      allow update: if signedIn() && me() in resource.data.members
+        && request.resource.data.owner == resource.data.owner
+        && request.resource.data.ownerEmail == resource.data.ownerEmail
+        && request.resource.data.members is list
+        && resource.data.ownerEmail in request.resource.data.members
+        && (
+          request.resource.data.members.hasAll(resource.data.members)
+          || resource.data.owner == request.auth.uid
+          || resource.data.members.toSet().difference(request.resource.data.members.toSet()) == [me()].toSet()
+        );
+
+      allow delete: if signedIn() && resource.data.owner == request.auth.uid;
+
+      match /files/{fid} {
+        allow read, write: if isMember(pid);
+        match /updates/{uid} {
+          allow read, create, delete: if isMember(pid);
+        }
+      }
+      match /presence/{uid} {
+        allow read: if isMember(pid);
+        allow write: if isMember(pid) && uid == request.auth.uid;
+      }
+      match /aware/{cid} {
+        allow read, write: if isMember(pid);
+      }
+    }
+  }
+}

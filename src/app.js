@@ -1,15 +1,17 @@
 // TeXTogether: a collaborative LaTeX editor that runs as a static site (GitHub Pages).
-// Firebase Auth = sign-in, Firebase Realtime Database = storage + live sync (via Yjs CRDT),
-// texlive.net = LaTeX compiler (full TeX Live).
+// Firebase Authentication (email/password + Google) = sign-in
+// Cloud Firestore = storage + live sync (edits are Yjs CRDT updates, so concurrent edits merge cleanly)
+// texlive.net = LaTeX compiler (full TeX Live)
 import { initializeApp } from 'firebase/app';
 import {
-  getAuth, connectAuthEmulator, GoogleAuthProvider, signInWithPopup, sendSignInLinkToEmail,
-  isSignInWithEmailLink, signInWithEmailLink, onAuthStateChanged, signOut,
+  getAuth, connectAuthEmulator, GoogleAuthProvider, signInWithPopup,
+  createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification,
+  sendPasswordResetEmail, onAuthStateChanged, signOut,
 } from 'firebase/auth';
 import {
-  getDatabase, connectDatabaseEmulator, ref, set, get, update, remove, push, onValue, onChildAdded,
-  onChildChanged, onChildRemoved, onDisconnect, serverTimestamp,
-} from 'firebase/database';
+  getFirestore, connectFirestoreEmulator, collection, doc, setDoc, getDocs, updateDoc,
+  deleteDoc, onSnapshot, query, where, writeBatch, serverTimestamp, arrayUnion, arrayRemove, Bytes,
+} from 'firebase/firestore';
 import * as Y from 'yjs';
 import { yCollab } from 'y-codemirror.next';
 import * as awarenessProtocol from 'y-protocols/awareness';
@@ -34,33 +36,40 @@ function toast(msg, ms = 4000) {
 function show(name) {
   for (const v of document.querySelectorAll('.view')) v.classList.toggle('hidden', v.id !== `view-${name}`);
 }
+// Turn Firebase error codes into readable messages
+function niceError(e) {
+  const m = {
+    'auth/invalid-credential': 'Wrong email or password.',
+    'auth/wrong-password': 'Wrong email or password.',
+    'auth/user-not-found': 'No account with that email. Click "Create account".',
+    'auth/email-already-in-use': 'An account with this email already exists. Sign in instead (or use Google).',
+    'auth/weak-password': 'Password must be at least 6 characters.',
+    'auth/invalid-email': 'That email address looks wrong.',
+    'auth/too-many-requests': 'Too many attempts. Please wait a few minutes.',
+    'auth/popup-closed-by-user': 'Sign-in window was closed.',
+    'auth/unauthorized-domain': 'This website is not in Firebase → Authentication → Settings → Authorized domains.',
+    'permission-denied': 'You do not have access to this.',
+  };
+  return m[e?.code] || e?.message || String(e);
+}
 
 // ---------- Firebase setup ----------
 const cfg = window.FIREBASE_CONFIG;
 if (!cfg || !cfg.apiKey || cfg.apiKey.startsWith('PASTE')) {
   $('#view-loading').innerHTML =
-    '<div class="card"><h2>Almost there!</h2><p>Paste your Firebase config into <code>firebase-config.js</code>. See README.md for the 5-minute setup.</p></div>';
+    '<div class="card"><h2>Almost there!</h2><p>Paste your Firebase config into <code>firebase-config.js</code>. See README.md.</p></div>';
   throw new Error('Firebase is not configured');
 }
 const app = initializeApp(cfg);
 const auth = getAuth(app);
-const db = getDatabase(app);
+const db = getFirestore(app);
 if (cfg.useEmulators && location.hostname === 'localhost') { // local testing only
   connectAuthEmulator(auth, 'http://localhost:9099', { disableWarnings: true });
-  connectDatabaseEmulator(db, 'localhost', 9000);
+  connectFirestoreEmulator(db, 'localhost', 8085);
 }
 
-// Database keys cannot contain ".", so emails are stored with "." → ","
-const ekey = (email) => email.trim().toLowerCase().replaceAll('.', ',');
-const EMAIL_RE = /^[^@\s#$[\]/,]+@[^@\s#$[\]/,]+\.[^@\s#$[\]/,]+$/;
-
-// base64 helpers for Yjs binary updates
-function toB64(u8) {
-  let s = '';
-  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const EMAIL_RE = /^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/;
+const myEmail = () => user.email.toLowerCase();
 
 function colorFor(id) {
   let h = 0;
@@ -92,46 +101,63 @@ Hello, world! Here is an equation:
 \end{document}
 `;
 
+// Firestore paths
+const projDoc = (pid) => doc(db, 'projects', pid);
+const filesCol = (pid) => collection(db, 'projects', pid, 'files');
+const updatesCol = (pid, fid) => collection(db, 'projects', pid, 'files', fid, 'updates');
+const presenceCol = (pid) => collection(db, 'projects', pid, 'presence');
+const awareCol = (pid) => collection(db, 'projects', pid, 'aware');
+
 // ---------- Auth ----------
 let user = null;
-
-async function finishEmailLink() {
-  if (!isSignInWithEmailLink(auth, location.href)) return;
-  let email = localStorage.getItem('emailForSignIn');
-  if (!email) email = prompt('Please confirm your email address to finish signing in');
-  if (!email) return;
-  try {
-    await signInWithEmailLink(auth, email, location.href);
-    localStorage.removeItem('emailForSignIn');
-  } catch (e) {
-    toast(`Sign-in link failed: ${e.message}`);
-  }
-  const after = localStorage.getItem('afterLogin') || '#/';
-  localStorage.removeItem('afterLogin');
-  history.replaceState(null, '', location.pathname + after);
-  route();
-}
+const loginMsg = (t) => { $('#login-msg').textContent = t; };
+const creds = () => [$('#login-email').value.trim().toLowerCase(), $('#login-pass').value];
 
 $('#btn-google').onclick = async () => {
-  try {
-    await signInWithPopup(auth, new GoogleAuthProvider());
-  } catch (e) {
-    toast(e.message);
-  }
+  try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch (e) { loginMsg(niceError(e)); }
 };
 
 $('#form-email').onsubmit = async (ev) => {
   ev.preventDefault();
-  const email = $('#login-email').value.trim().toLowerCase();
-  try {
-    await sendSignInLinkToEmail(auth, email, { url: location.origin + location.pathname, handleCodeInApp: true });
-    localStorage.setItem('emailForSignIn', email);
-    $('#login-msg').textContent = `Check ${email}: we sent you a sign-in link (look in spam too).`;
-  } catch (e) {
-    $('#login-msg').textContent = e.message;
-  }
+  const [email, pass] = creds();
+  try { await signInWithEmailAndPassword(auth, email, pass); } catch (e) { loginMsg(niceError(e)); }
 };
 
+$('#btn-signup').onclick = async () => {
+  const [email, pass] = creds();
+  if (!EMAIL_RE.test(email)) return loginMsg('Enter your email address first.');
+  if (pass.length < 6) return loginMsg('Choose a password with at least 6 characters.');
+  try {
+    const { user: u } = await createUserWithEmailAndPassword(auth, email, pass);
+    await sendEmailVerification(u, { url: location.origin + location.pathname });
+  } catch (e) { loginMsg(niceError(e)); }
+};
+
+$('#btn-reset').onclick = async (ev) => {
+  ev.preventDefault();
+  const [email] = creds();
+  if (!EMAIL_RE.test(email)) return loginMsg('Type your email above, then click "Forgot password?" again.');
+  try {
+    await sendPasswordResetEmail(auth, email);
+    loginMsg(`If an account exists for ${email}, a password reset email is on its way.`);
+  } catch (e) { loginMsg(niceError(e)); }
+};
+
+// Email/password accounts must verify their address before they can open projects,
+// otherwise anyone could sign up as someone else's email and see their invites.
+$('#btn-verified').onclick = async () => {
+  await user.reload();
+  await user.getIdToken(true); // refresh token so the database sees email_verified = true
+  if (auth.currentUser.emailVerified) { user = auth.currentUser; route(); }
+  else $('#verify-msg').textContent = 'Not verified yet. Click the link in the email first.';
+};
+$('#btn-resend').onclick = async () => {
+  try {
+    await sendEmailVerification(user, { url: location.origin + location.pathname });
+    $('#verify-msg').textContent = 'Sent! Check your inbox and spam folder.';
+  } catch (e) { $('#verify-msg').textContent = niceError(e); }
+};
+$('#btn-verify-logout').onclick = () => signOut(auth);
 $('#btn-logout').onclick = () => signOut(auth);
 
 onAuthStateChanged(auth, (u) => {
@@ -139,14 +165,20 @@ onAuthStateChanged(auth, (u) => {
   route();
 });
 window.addEventListener('hashchange', route);
-finishEmailLink();
 
 function route() {
-  if (isSignInWithEmailLink(auth, location.href) && !user) return; // finishEmailLink is handling it
   if (!user) {
     closeProject();
+    stopDash();
     if (location.hash.startsWith('#/p/')) localStorage.setItem('afterLogin', location.hash);
     show('login');
+    return;
+  }
+  if (!user.emailVerified) {
+    closeProject();
+    stopDash();
+    $('#verify-email').textContent = user.email;
+    show('verify');
     return;
   }
   const after = localStorage.getItem('afterLogin');
@@ -161,28 +193,32 @@ function route() {
 
 // ---------- Dashboard ----------
 let dashUnsub = null;
+const stopDash = () => { if (dashUnsub) { dashUnsub(); dashUnsub = null; } };
 
 function showDash() {
   closeProject();
   show('dash');
   $('#me').textContent = user.email;
-  if (dashUnsub) dashUnsub();
-  const myKey = ekey(user.email);
-  dashUnsub = onValue(ref(db, `userProjects/${myKey}`), async (snap) => {
-    const ids = Object.keys(snap.val() || {});
-    const metas = await Promise.all(ids.map((id) =>
-      get(ref(db, `projects/${id}/meta`)).then((s) => (s.exists() ? { id, ...s.val() } : null)).catch(() => null)));
-    // remove entries for projects that were deleted or that we were removed from
-    ids.forEach((id, i) => { if (!metas[i]) remove(ref(db, `userProjects/${myKey}/${id}`)).catch(() => {}); });
-    const list = metas.filter(Boolean).sort((a, b) => (b.created || 0) - (a.created || 0));
+  stopDash();
+  dashUnsub = onSnapshot(query(collection(db, 'projects'), where('members', 'array-contains', myEmail())), (snap) => {
+    const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.created?.toMillis?.() || Date.now()) - (a.created?.toMillis?.() || Date.now()));
     $('#no-projects').classList.toggle('hidden', list.length > 0);
     $('#project-list').innerHTML = list.map((p) => `
       <li>
         <a href="#/p/${p.id}">${esc(p.name)}</a>
-        <span class="muted small">${p.owner === user.uid ? 'You own this' : `Owner: ${esc(p.ownerEmail || '')}`}</span>
+        <span class="muted small">${p.members.length} member${p.members.length === 1 ? '' : 's'} · ${p.owner === user.uid ? 'You own this' : `Owner: ${esc(p.ownerEmail || '')}`}</span>
         ${p.owner === user.uid ? `<button data-del="${p.id}" title="Delete project">Delete</button>` : ''}
       </li>`).join('');
-  });
+  }, (e) => toast(niceError(e)));
+}
+
+async function deleteAll(docs) {
+  for (let i = 0; i < docs.length; i += 400) {
+    const b = writeBatch(db);
+    docs.slice(i, i + 400).forEach((d) => b.delete(d.ref));
+    await b.commit();
+  }
 }
 
 $('#project-list').onclick = async (ev) => {
@@ -190,49 +226,52 @@ $('#project-list').onclick = async (ev) => {
   if (!pid) return;
   if (!confirm('Delete this project for everyone? This cannot be undone.')) return;
   try {
-    await remove(ref(db, `content/${pid}`));
-    await remove(ref(db, `aware/${pid}`));
-    await remove(ref(db, `projects/${pid}`));
-    await remove(ref(db, `userProjects/${ekey(user.email)}/${pid}`));
+    const files = await getDocs(filesCol(pid));
+    for (const f of files.docs) await deleteAll((await getDocs(updatesCol(pid, f.id))).docs);
+    await deleteAll(files.docs);
+    await deleteAll((await getDocs(presenceCol(pid))).docs);
+    await deleteAll((await getDocs(awareCol(pid))).docs);
+    await deleteDoc(projDoc(pid));
     toast('Project deleted');
   } catch (e) {
-    toast(e.message);
+    toast(niceError(e));
   }
 };
 
 $('#btn-new').onclick = async () => {
   const name = prompt('Project name', 'Untitled paper');
   if (!name) return;
-  const pid = push(ref(db, 'projects')).key;
-  const fid = push(ref(db, 'projects')).key;
-  const me = ekey(user.email);
+  const pref = doc(collection(db, 'projects'));
+  const fref = doc(filesCol(pref.id));
   try {
-    await set(ref(db, `projects/${pid}`), {
-      meta: { name: name.slice(0, 200), owner: user.uid, ownerEmail: user.email.toLowerCase(), mainFile: fid, engine: 'pdflatex', created: serverTimestamp() },
-      members: { [me]: { email: user.email.toLowerCase(), added: serverTimestamp() } },
-      files: { [fid]: { name: 'main.tex', created: serverTimestamp() } },
+    await setDoc(pref, {
+      name: name.slice(0, 200), owner: user.uid, ownerEmail: myEmail(), members: [myEmail()],
+      mainFile: fref.id, engine: 'pdflatex', created: serverTimestamp(),
     });
-    await set(ref(db, `userProjects/${me}/${pid}`), true);
     const d = new Y.Doc();
     d.getText('t').insert(0, TEMPLATE);
-    await set(push(ref(db, `content/${pid}/${fid}`)), toB64(Y.encodeStateAsUpdate(d)));
-    location.hash = `#/p/${pid}`;
+    const b = writeBatch(db);
+    b.set(fref, { name: 'main.tex', created: serverTimestamp() });
+    b.set(doc(updatesCol(pref.id, fref.id)), { u: Bytes.fromUint8Array(Y.encodeStateAsUpdate(d)), t: serverTimestamp() });
+    await b.commit();
+    location.hash = `#/p/${pref.id}`;
   } catch (e) {
-    toast(`Could not create project: ${e.message}`);
+    toast(`Could not create project: ${niceError(e)}`);
   }
 };
 
 // ---------- Project / editor ----------
 let P = null; // current project state
+const HEARTBEAT = 60_000;
 
 function openProject(pid) {
   if (P && P.pid === pid) return;
   closeProject();
-  if (dashUnsub) { dashUnsub(); dashUnsub = null; }
+  stopDash();
   show('editor');
   $('#editor').innerHTML = '<p class="editor-loading muted">Loading…</p>';
   $('#pdf-empty').classList.remove('hidden');
-  const p = (P = { pid, unsubs: [], files: new Map(), active: null, meta: null, members: {}, view: null });
+  const p = (P = { pid, unsubs: [], files: new Map(), active: null, meta: null, view: null, presence: {} });
   const { color, light } = colorFor(user.uid);
   p.me = { name: displayName(user), color, colorLight: light };
 
@@ -242,22 +281,24 @@ function openProject(pid) {
     location.hash = '#/';
   };
 
-  p.unsubs.push(onValue(ref(db, `projects/${pid}/meta`), (s) => {
+  p.unsubs.push(onSnapshot(projDoc(pid), (s) => {
     if (!s.exists()) return denied();
-    p.meta = s.val();
+    p.meta = s.data();
     $('#proj-name').textContent = p.meta.name;
     document.title = `${p.meta.name} · TeXTogether`;
     $('#engine').value = p.meta.engine || 'pdflatex';
+    if (!p.filesStarted) startFilesListener(p);
     renderFiles();
-  }, denied));
-
-  p.unsubs.push(onValue(ref(db, `projects/${pid}/members`), (s) => {
-    p.members = s.val() || {};
     renderMembers();
-  }, () => {}));
+  }, denied));
+}
 
-  p.unsubs.push(onValue(ref(db, `projects/${pid}/files`), (s) => {
-    const files = s.val() || {};
+// Started only after the project doc loaded, i.e. once we know we are a member.
+function startFilesListener(p) {
+  p.filesStarted = true;
+  const pid = p.pid;
+  p.unsubs.push(onSnapshot(filesCol(pid), (snap) => {
+    const files = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
     for (const [fid, f] of Object.entries(files)) {
       if (!p.files.has(fid)) p.files.set(fid, startFileSync(p, fid, f.name));
       else p.files.get(fid).name = f.name;
@@ -266,28 +307,51 @@ function openProject(pid) {
       if (!files[fid]) { p.files.get(fid).destroy(); p.files.delete(fid); }
     }
     if (!p.active || !p.files.has(p.active)) {
-      const main = p.meta?.mainFile && files[p.meta.mainFile] ? p.meta.mainFile
+      const main = files[p.meta?.mainFile] ? p.meta.mainFile
         : Object.keys(files).find((k) => files[k].name === 'main.tex') || Object.keys(files)[0];
       if (main) selectFile(main);
     }
     renderFiles();
   }, () => {}));
 
-  // presence: who is online in this project
-  p.presRef = ref(db, `projects/${pid}/presence/${user.uid}`);
-  p.unsubs.push(onValue(ref(db, `projects/${pid}/presence`), (s) => {
-    const people = Object.entries(s.val() || {});
-    $('#online').innerHTML = people.map(([, v]) => {
-      const f = p.files.get(v.file);
-      return `<span class="avatar" style="background:${esc(v.color)}" title="${esc(v.name)}${f ? ` · ${esc(f.name)}` : ''}">${esc(initials(v.name))}</span>`;
-    }).join('');
+  // presence: a heartbeat every minute; people seen in the last 2 minutes count as online
+  p.presRef = doc(presenceCol(pid), user.uid);
+  p.heartbeat = setInterval(updatePresence, HEARTBEAT);
+  p.unsubs.push(onSnapshot(presenceCol(pid), (snap) => {
+    p.presence = Object.fromEntries(snap.docs.map((d) => [d.id, d.data()]));
+    renderOnline();
+  }, () => {}));
+  p.onlineTimer = setInterval(renderOnline, 30_000);
+
+  // live cursors: one doc per open editor tab, routed to the matching file's awareness
+  p.unsubs.push(onSnapshot(awareCol(pid), (snap) => {
+    for (const ch of snap.docChanges()) {
+      const d = ch.doc.data();
+      const F = p.files.get(d.fid);
+      if (!F || ch.doc.id === String(F.ydoc.clientID)) continue;
+      if (ch.type === 'removed') {
+        awarenessProtocol.removeAwarenessStates(F.awareness, [Number(ch.doc.id)], 'remote');
+      } else if (d.u && d.ts?.toMillis && Date.now() - d.ts.toMillis() < 60_000) {
+        try { awarenessProtocol.applyAwarenessUpdate(F.awareness, d.u.toUint8Array(), 'remote'); } catch { /* ignore */ }
+      }
+    }
   }, () => {}));
 }
 
-function updatePresence() {
+function renderOnline() {
   if (!P) return;
-  if (!P.presSet) { P.presSet = true; onDisconnect(P.presRef).remove().catch(() => {}); }
-  set(P.presRef, { name: P.me.name, color: P.me.color, file: P.active || '' }).catch(() => {});
+  const now = Date.now();
+  $('#online').innerHTML = Object.entries(P.presence)
+    .filter(([, v]) => v.ts?.toMillis && now - v.ts.toMillis() < 2 * HEARTBEAT + 10_000)
+    .map(([, v]) => {
+      const f = P.files.get(v.file);
+      return `<span class="avatar" style="background:${esc(v.color)}" title="${esc(v.name)}${f ? ` · ${esc(f.name)}` : ''}">${esc(initials(v.name))}</span>`;
+    }).join('');
+}
+
+function updatePresence() {
+  if (!P?.presRef) return;
+  setDoc(P.presRef, { name: P.me.name, color: P.me.color, file: P.active || '', ts: serverTimestamp() }).catch(() => {});
 }
 
 function closeProject() {
@@ -295,9 +359,11 @@ function closeProject() {
   const p = P;
   P = null;
   p.unsubs.forEach((u) => u());
+  clearInterval(p.heartbeat);
+  clearInterval(p.onlineTimer);
   if (p.view) p.view.destroy();
   p.files.forEach((F) => F.destroy());
-  if (p.presRef) { onDisconnect(p.presRef).cancel(); remove(p.presRef).catch(() => {}); }
+  if (p.presRef) deleteDoc(p.presRef).catch(() => {});
   $('#editor').innerHTML = '';
   $('#file-list').innerHTML = '';
   $('#online').innerHTML = '';
@@ -305,16 +371,18 @@ function closeProject() {
   document.title = 'TeXTogether';
 }
 
-// One Yjs document per file, synced through the Realtime Database.
-// Each local edit is pushed as a small binary update; everyone applies everyone's updates.
-// Yjs (a CRDT) merges concurrent edits without conflicts.
+// One Yjs document per file. Each local edit (batched for ~1s) is stored as a small
+// binary update doc in Firestore; everyone applies everyone's updates.
+const FLUSH_MS = 1000;
+const COMPACT_AT = 100;
+
 function startFileSync(p, fid, name) {
   const ydoc = new Y.Doc();
   const ytext = ydoc.getText('t');
   const awareness = new awarenessProtocol.Awareness(ydoc);
   awareness.setLocalState(null);
   const F = { fid, name, ydoc, ytext, awareness, loaded: false, seen: new Set(), unsubs: [] };
-  const cref = ref(db, `content/${p.pid}/${fid}`);
+  const col = updatesCol(p.pid, fid);
 
   // --- outgoing edits (batched) ---
   let pending = [];
@@ -325,74 +393,72 @@ function startFileSync(p, fid, name) {
     if (!pending.length) return;
     const u = Y.mergeUpdates(pending);
     pending = [];
-    const r = push(cref);
-    F.seen.add(r.key);
-    set(r, toB64(u)).catch((e) => toast(`Could not save: ${e.message}`));
+    const r = doc(col);
+    F.seen.add(r.id);
+    setDoc(r, { u: Bytes.fromUint8Array(u), t: serverTimestamp() }).catch((e) => toast(`Could not save: ${niceError(e)}`));
     maybeCompact();
   };
+  F.flush = flush;
   ydoc.on('update', (u, origin) => {
     if (origin === 'remote') return;
     pending.push(u);
-    if (!timer) timer = setTimeout(flush, 200);
+    if (!timer) timer = setTimeout(flush, FLUSH_MS);
   });
 
   // --- incoming edits ---
-  F.unsubs.push(onChildAdded(cref, (s) => {
-    if (F.seen.has(s.key)) return;
-    F.seen.add(s.key);
-    try { Y.applyUpdate(ydoc, fromB64(s.val()), 'remote'); } catch (e) { console.warn('bad update', e); }
+  F.unsubs.push(onSnapshot(col, (snap) => {
+    for (const ch of snap.docChanges()) {
+      if (ch.type !== 'added' || F.seen.has(ch.doc.id)) continue;
+      F.seen.add(ch.doc.id);
+      try { Y.applyUpdate(ydoc, ch.doc.data().u.toUint8Array(), 'remote'); } catch (e) { console.warn('bad update', e); }
+    }
+    if (!F.loaded) {
+      F.loaded = true;
+      if (P === p && p.active === fid && !p.view) mountEditor(F);
+      maybeCompact();
+    }
   }, () => {}));
-  // child events for existing data fire before this value event, so the doc is complete here
-  onValue(cref, () => {
-    F.loaded = true;
-    if (P === p && p.active === fid && !p.view) mountEditor(F);
-    maybeCompact();
-  }, () => {}, { onlyOnce: true });
 
   // --- compaction: replace many small updates with one snapshot so loading stays fast ---
   let compacting = false;
   function maybeCompact() {
-    if (compacting || !F.loaded || F.seen.size < 200) return;
+    if (compacting || !F.loaded || F.seen.size < COMPACT_AT) return;
     compacting = true;
-    const changes = {};
-    for (const k of F.seen) changes[k] = null; // only delete updates we have already applied
-    const r = push(cref);
-    changes[r.key] = toB64(Y.encodeStateAsUpdate(ydoc));
-    F.seen = new Set([r.key]);
-    update(cref, changes).catch(() => {}).finally(() => { compacting = false; });
+    const old = [...F.seen].slice(0, 400); // only delete updates we have already applied
+    const r = doc(col);
+    const b = writeBatch(db);
+    b.set(r, { u: Bytes.fromUint8Array(Y.encodeStateAsUpdate(ydoc)), t: serverTimestamp() });
+    old.forEach((id) => b.delete(doc(col, id)));
+    F.seen.add(r.id);
+    b.commit()
+      .then(() => old.forEach((id) => F.seen.delete(id)))
+      .catch(() => {})
+      .finally(() => { compacting = false; });
   }
 
-  // --- live cursors (Yjs awareness) ---
-  const aref = ref(db, `aware/${p.pid}/${fid}`);
-  const myARef = ref(db, `aware/${p.pid}/${fid}/${ydoc.clientID}`);
-  onDisconnect(myARef).remove();
+  // --- live cursors (Yjs awareness), throttled to save writes ---
+  const myARef = doc(awareCol(p.pid), String(ydoc.clientID));
   let aTimer = null;
   const sendAwareness = () => {
     aTimer = null;
-    if (awareness.getLocalState() === null) remove(myARef).catch(() => {});
-    else set(myARef, toB64(awarenessProtocol.encodeAwarenessUpdate(awareness, [ydoc.clientID]))).catch(() => {});
+    if (awareness.getLocalState() === null) deleteDoc(myARef).catch(() => {});
+    else {
+      setDoc(myARef, {
+        fid, u: Bytes.fromUint8Array(awarenessProtocol.encodeAwarenessUpdate(awareness, [ydoc.clientID])), ts: serverTimestamp(),
+      }).catch(() => {});
+    }
   };
   awareness.on('update', ({ added, updated, removed }, origin) => {
     if (origin === 'remote') return;
     if (![...added, ...updated, ...removed].includes(ydoc.clientID)) return;
-    if (!aTimer) aTimer = setTimeout(sendAwareness, 100);
+    if (!aTimer) aTimer = setTimeout(sendAwareness, 800);
   });
-  const applyA = (s) => {
-    if (s.key === String(ydoc.clientID)) return;
-    try { awarenessProtocol.applyAwarenessUpdate(awareness, fromB64(s.val()), 'remote'); } catch { /* ignore */ }
-  };
-  F.unsubs.push(
-    onChildAdded(aref, applyA, () => {}),
-    onChildChanged(aref, applyA, () => {}),
-    onChildRemoved(aref, (s) => awarenessProtocol.removeAwarenessStates(awareness, [Number(s.key)], 'remote'), () => {}),
-  );
 
   F.destroy = () => {
     flush();
     clearTimeout(aTimer);
     F.unsubs.forEach((u) => u());
-    onDisconnect(myARef).cancel();
-    remove(myARef).catch(() => {});
+    if (awareness.getLocalState() !== null) deleteDoc(myARef).catch(() => {});
     awareness.destroy();
     ydoc.destroy();
   };
@@ -463,24 +529,25 @@ $('#file-list').onclick = async (ev) => {
   const fid = li.dataset.fid;
   const act = ev.target.dataset?.act;
   const F = P.files.get(fid);
+  const pid = P.pid;
   try {
     if (act === 'main') {
-      await update(ref(db, `projects/${P.pid}/meta`), { mainFile: fid });
+      await updateDoc(projDoc(pid), { mainFile: fid });
     } else if (act === 'rename') {
       const n = prompt('New file name', F.name)?.trim();
       if (!n || n === F.name) return;
       if (!FILE_RE.test(n)) return toast('Use a name like chapter1.tex or refs.bib');
       if ([...P.files.values()].some((G) => G.name === n)) return toast('A file with that name already exists');
-      await update(ref(db, `projects/${P.pid}/files/${fid}`), { name: n });
+      await updateDoc(doc(filesCol(pid), fid), { name: n });
     } else if (act === 'delete') {
       if (!confirm(`Delete ${F.name}?`)) return;
-      await remove(ref(db, `projects/${P.pid}/files/${fid}`));
-      await remove(ref(db, `content/${P.pid}/${fid}`));
+      await deleteAll((await getDocs(updatesCol(pid, fid))).docs);
+      await deleteDoc(doc(filesCol(pid), fid));
     } else if (fid !== P.active) {
       selectFile(fid);
     }
   } catch (e) {
-    toast(e.message);
+    toast(niceError(e));
   }
 };
 
@@ -490,23 +557,23 @@ $('#btn-addfile').onclick = async () => {
   if (!n) return;
   if (!FILE_RE.test(n)) return toast('Use a name like chapter1.tex or refs.bib (text files only)');
   if ([...P.files.values()].some((G) => G.name === n)) return toast('A file with that name already exists');
-  const r = push(ref(db, `projects/${P.pid}/files`));
+  const r = doc(filesCol(P.pid));
   try {
-    await set(r, { name: n, created: serverTimestamp() });
-    selectFile(r.key);
+    await setDoc(r, { name: n, created: serverTimestamp() });
+    selectFile(r.id);
   } catch (e) {
-    toast(e.message);
+    toast(niceError(e));
   }
 };
 
 $('#proj-name').onclick = async () => {
   if (!P?.meta) return;
   const n = prompt('Rename project', P.meta.name)?.trim();
-  if (n && n !== P.meta.name) update(ref(db, `projects/${P.pid}/meta`), { name: n.slice(0, 200) }).catch((e) => toast(e.message));
+  if (n && n !== P.meta.name) updateDoc(projDoc(P.pid), { name: n.slice(0, 200) }).catch((e) => toast(niceError(e)));
 };
 
 $('#engine').onchange = () => {
-  if (P) update(ref(db, `projects/${P.pid}/meta`), { engine: $('#engine').value }).catch(() => {});
+  if (P) updateDoc(projDoc(P.pid), { engine: $('#engine').value }).catch(() => {});
 };
 
 // ---------- Compile (texlive.net) ----------
@@ -544,7 +611,7 @@ let autoTimer = null;
 function scheduleAuto() {
   if (!$('#auto').checked) return;
   clearTimeout(autoTimer);
-  autoTimer = setTimeout(() => compile(), 2000);
+  autoTimer = setTimeout(() => compile(), 2500);
 }
 
 $('#btn-compile').onclick = () => compile();
@@ -561,34 +628,32 @@ $('#btn-share').onclick = () => {
 $('#btn-share-close').onclick = () => dlg.close();
 
 function renderMembers() {
-  if (!P) return;
-  const isOwner = P.meta?.owner === user.uid;
-  const me = ekey(user.email);
-  const ownerKey = P.meta?.ownerEmail ? ekey(P.meta.ownerEmail) : null;
-  $('#member-list').innerHTML = Object.entries(P.members)
-    .sort((a, b) => (a[0] === ownerKey ? -1 : b[0] === ownerKey ? 1 : a[1].email.localeCompare(b[1].email)))
-    .map(([k, m]) => `
+  if (!P?.meta) return;
+  const isOwner = P.meta.owner === user.uid;
+  const me = myEmail();
+  const owner = P.meta.ownerEmail;
+  $('#member-list').innerHTML = [...P.meta.members]
+    .sort((a, b) => (a === owner ? -1 : b === owner ? 1 : a.localeCompare(b)))
+    .map((m) => `
       <li>
-        <span class="email">${esc(m.email)}</span>
-        ${k === ownerKey ? '<span class="tag">owner</span>' : ''}
-        ${k === me ? '<span class="tag">you</span>' : ''}
-        ${isOwner && k !== me ? `<button data-rm="${esc(k)}">Remove</button>` : ''}
-        ${!isOwner && k === me ? `<button data-rm="${esc(k)}">Leave</button>` : ''}
+        <span class="email">${esc(m)}</span>
+        ${m === owner ? '<span class="tag">owner</span>' : ''}
+        ${m === me ? '<span class="tag">you</span>' : ''}
+        ${isOwner && m !== me ? `<button data-rm="${esc(m)}">Remove</button>` : ''}
+        ${!isOwner && m === me ? `<button data-rm="${esc(m)}">Leave</button>` : ''}
       </li>`).join('');
 }
 
 $('#member-list').onclick = async (ev) => {
-  const k = ev.target.dataset?.rm;
-  if (!k || !P) return;
-  const leaving = k === ekey(user.email);
-  if (!confirm(leaving ? 'Leave this project?' : `Remove ${P.members[k]?.email}?`)) return;
-  const pid = P.pid;
+  const m = ev.target.dataset?.rm;
+  if (!m || !P) return;
+  const leaving = m === myEmail();
+  if (!confirm(leaving ? 'Leave this project?' : `Remove ${m}?`)) return;
   try {
-    await remove(ref(db, `userProjects/${k}/${pid}`));
-    await remove(ref(db, `projects/${pid}/members/${k}`));
-    if (leaving) { dlg.close(); location.hash = '#/'; }
+    if (leaving) { dlg.close(); const pid = P.pid; location.hash = '#/'; await updateDoc(projDoc(pid), { members: arrayRemove(m) }); }
+    else await updateDoc(projDoc(P.pid), { members: arrayRemove(m) });
   } catch (e) {
-    toast(e.message);
+    toast(niceError(e));
   }
 };
 
@@ -600,16 +665,13 @@ $('#btn-add-members').onclick = async () => {
   if (bad.length) toast(`Skipped invalid: ${bad.join(', ')}`);
   if (!emails.length) return;
   try {
-    for (const e of emails) {
-      await set(ref(db, `projects/${P.pid}/members/${ekey(e)}`), { email: e, addedBy: user.email.toLowerCase(), added: serverTimestamp() });
-      await set(ref(db, `userProjects/${ekey(e)}/${P.pid}`), true);
-    }
+    await updateDoc(projDoc(P.pid), { members: arrayUnion(...emails) });
   } catch (e) {
-    return toast(`Could not add: ${e.message}`);
+    return toast(`Could not add: ${niceError(e)}`);
   }
   const link = `${location.origin}${location.pathname}#/p/${P.pid}`;
   const subject = `Invitation to collaborate on "${P.meta?.name}"`;
-  const body = `Hi!\n\n${displayName(user)} invited you to edit the LaTeX project "${P.meta?.name}" on TeXTogether.\n\nOpen it here:\n${link}\n\nSign in with the email address this invitation was sent to (with Google or with an email sign-in link).\n`;
+  const body = `Hi!\n\n${displayName(user)} invited you to edit the LaTeX project "${P.meta?.name}" on TeXTogether.\n\nOpen it here:\n${link}\n\nSign in with Google, or create an account with the email address this invitation was sent to.\n`;
   $('#invite-gmail').href = `https://mail.google.com/mail/?view=cm&fs=1&bcc=${enc(emails.join(','))}&su=${enc(subject)}&body=${enc(body)}`;
   $('#invite-mailto').href = `mailto:?bcc=${enc(emails.join(','))}&subject=${enc(subject)}&body=${enc(body)}`;
   $('#invite-copy').onclick = async () => {
@@ -620,4 +682,8 @@ $('#btn-add-members').onclick = async () => {
   $('#share-emails').value = '';
 };
 
-window.addEventListener('beforeunload', () => P?.files.forEach((F) => F.destroy()));
+window.addEventListener('beforeunload', () => {
+  if (!P) return;
+  P.files.forEach((F) => F.flush());
+  if (P.presRef) deleteDoc(P.presRef).catch(() => {});
+});
