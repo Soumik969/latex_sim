@@ -8,40 +8,77 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.email_verified == true;
     }
     function me() { return request.auth.token.email.lower(); }
-    function isMember(pid) {
-      return signedIn() && me() in get(/databases/$(database)/documents/projects/$(pid)).data.members;
+    function proj(pid) { return get(/databases/$(database)/documents/projects/$(pid)).data; }
+    function isMember(pid) { return signedIn() && me() in proj(pid).members; }
+    function isEditor(pid) {
+      let p = proj(pid);
+      return signedIn() && me() in p.members && !(me() in p.get('viewers', []));
     }
+    function isOwner(pid) { return signedIn() && proj(pid).owner == request.auth.uid; }
 
     match /projects/{pid} {
+      function oldViewers() { return resource.data.get('viewers', []); }
+      function newViewers() { return request.resource.data.get('viewers', []); }
+
       allow read: if signedIn() && me() in resource.data.members;
 
       allow create: if signedIn()
         && request.resource.data.owner == request.auth.uid
         && request.resource.data.ownerEmail == me()
         && request.resource.data.members == [me()]
+        && newViewers() == []
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 200;
 
-      // Any member may rename, change settings and invite people.
-      // Only the owner may remove others; anyone may remove themselves (leave).
       allow update: if signedIn() && me() in resource.data.members
         && request.resource.data.owner == resource.data.owner
         && request.resource.data.ownerEmail == resource.data.ownerEmail
         && request.resource.data.members is list
+        && newViewers() is list
         && resource.data.ownerEmail in request.resource.data.members
+        && !(resource.data.ownerEmail in newViewers())
+        && newViewers().toSet().difference(request.resource.data.members.toSet()).size() == 0
         && (
-          request.resource.data.members.hasAll(resource.data.members)
-          || resource.data.owner == request.auth.uid
-          || resource.data.members.toSet().difference(request.resource.data.members.toSet()) == [me()].toSet()
+          // the owner can do anything (rename, change roles, remove people)
+          resource.data.owner == request.auth.uid
+          // editors can change settings and invite people, but not remove anyone or change existing roles
+          || (!(me() in oldViewers())
+              && request.resource.data.members.hasAll(resource.data.members)
+              && newViewers().toSet().intersection(resource.data.members.toSet()) == oldViewers().toSet())
+          // anyone can leave
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'viewers'])
+              && resource.data.members.toSet().difference(request.resource.data.members.toSet()) == [me()].toSet()
+              && oldViewers().toSet().difference([me()].toSet()) == newViewers().toSet())
         );
 
       allow delete: if signedIn() && resource.data.owner == request.auth.uid;
 
       match /files/{fid} {
-        allow read, write: if isMember(pid);
+        allow read: if isMember(pid);
+        allow write: if isEditor(pid);
         match /updates/{uid} {
-          allow read, create, delete: if isMember(pid);
+          allow read: if isMember(pid);
+          allow create, delete: if isEditor(pid);
         }
+        match /versions/{vid} {
+          allow read: if isMember(pid);
+          allow create, delete: if isEditor(pid);
+        }
+      }
+      match /comments/{cid} {
+        allow read, update: if isMember(pid);
+        allow create: if isMember(pid) && request.resource.data.by == request.auth.uid;
+        allow delete: if isMember(pid) && (resource.data.by == request.auth.uid || isOwner(pid));
+      }
+      match /changes/{chid} {
+        allow read: if isMember(pid);
+        allow write: if isEditor(pid);
+      }
+      match /messages/{mid} {
+        allow read: if isMember(pid);
+        allow create: if isMember(pid) && request.resource.data.by == request.auth.uid
+          && request.resource.data.text is string && request.resource.data.text.size() <= 2000;
+        allow delete: if isMember(pid) && resource.data.by == request.auth.uid;
       }
       match /presence/{uid} {
         allow read: if isMember(pid);

@@ -6,7 +6,7 @@
   <title>TeXTogether</title>
   <link rel="stylesheet" href="style.css">
   <script src="firebase-config.js"></script>
-  <script type="module" src="app.bundle.js"></script>
+  <script type="module" src="dist/app.js"></script>
 </head>
 <body>
   <div id="toast" class="toast hidden"></div>
@@ -60,7 +60,11 @@
     <main class="dash">
       <div class="dash-head">
         <h2>Your projects</h2>
-        <button id="btn-new" class="primary">+ New project</button>
+        <div class="row">
+          <button id="btn-import" title="Create a project from a .zip of LaTeX files">⤒ Upload .zip</button>
+          <button id="btn-new" class="primary">+ New project</button>
+        </div>
+        <input type="file" id="zip-input" accept=".zip,application/zip" hidden>
       </div>
       <ul id="project-list" class="project-list"></ul>
       <p id="no-projects" class="muted hidden">No projects yet. Create one, or ask a teammate to invite your email address.</p>
@@ -70,51 +74,117 @@
   <!-- Editor -->
   <section id="view-editor" class="view hidden">
     <header class="topbar">
-      <a href="#/" class="back">← Projects</a>
+      <a href="#/" class="back" title="All projects">← <span class="lbl">Projects</span></a>
       <b id="proj-name" class="proj-name" title="Click to rename"></b>
+      <span id="role-badge" class="tag hidden">read-only</span>
       <span class="spacer"></span>
       <span id="online" class="online"></span>
-      <select id="engine" title="LaTeX engine">
-        <option value="pdflatex">pdfLaTeX</option>
-        <option value="xelatex">XeLaTeX</option>
-        <option value="lualatex">LuaLaTeX</option>
-      </select>
-      <label class="chk" title="Recompile 2 seconds after you stop typing"><input type="checkbox" id="auto"> Auto</label>
-      <button id="btn-compile" class="primary" title="Ctrl/Cmd + S">▶ Compile</button>
-      <button id="btn-download">Download PDF</button>
-      <button id="btn-share">Share</button>
+      <button id="btn-compile" class="primary" title="Compile (Ctrl/Cmd + S)">▶ <span class="lbl">Compile</span></button>
+      <button data-panel="comments" title="Comments">💬<span class="lbl"> Comments</span><span id="badge-comments" class="badge hidden"></span></button>
+      <button data-panel="review" title="Track changes">✍️<span class="lbl"> Review</span><span id="badge-review" class="badge hidden"></span></button>
+      <button data-panel="history" title="History">🕘<span class="lbl"> History</span></button>
+      <button data-panel="chat" title="Chat">🗨️<span class="lbl"> Chat</span><span id="badge-chat" class="badge hidden"></span></button>
+      <button id="btn-share" title="Share">👥<span class="lbl"> Share</span></button>
+      <button id="btn-menu" title="Menu: settings, word count, downloads">☰</button>
     </header>
     <div class="workspace">
       <aside class="files">
-        <div class="files-head"><span>Files</span><button id="btn-addfile" class="icon" title="New file">+</button></div>
+        <div class="files-head">
+          <span>Files</span>
+          <span class="edit-only">
+            <button id="btn-addfile" class="icon" title="New file">＋</button>
+            <button id="btn-addfolder" class="icon" title="New folder">📁</button>
+            <button id="btn-upload" class="icon" title="Upload files or images">⤒</button>
+          </span>
+        </div>
+        <input type="file" id="upload-input" multiple hidden>
         <ul id="file-list"></ul>
-        <p class="muted small hint">★ = main file<br>Ctrl/Cmd + S compiles</p>
+        <p class="muted small hint edit-only">Drag &amp; drop files or folders here to upload.<br>★ = main file</p>
       </aside>
-      <div id="editor" class="editor"></div>
-      <div class="pdf-wrap">
-        <iframe name="pdfframe" id="pdf" class="pdf" title="PDF preview"></iframe>
-        <div id="pdf-empty" class="pdf-empty muted">Press <b>▶ Compile</b> to see the PDF</div>
+      <div class="editor-col">
+        <div id="editor" class="editor"></div>
+        <div id="statusbar" class="statusbar"></div>
+      </div>
+      <aside id="side" class="side hidden">
+        <div class="side-head"><b id="side-title"></b><button id="side-close" class="icon" title="Close">✕</button></div>
+        <div id="side-body" class="side-body"></div>
+      </aside>
+      <div class="pdf-col">
+        <div class="pdf-bar">
+          <button id="tab-pdf" class="tab active">PDF</button>
+          <button id="tab-log" class="tab">Logs <span id="log-count"></span></button>
+          <span class="spacer"></span>
+          <span id="pdf-tools" class="pdf-tools hidden">
+            <span id="pdf-page" class="small muted"></span>
+            <button id="zoom-out" title="Zoom out">−</button>
+            <button id="zoom-fit" title="Fit width">Fit</button>
+            <button id="zoom-in" title="Zoom in">+</button>
+          </span>
+          <button id="btn-download" title="Download PDF">⬇ PDF</button>
+        </div>
+        <div class="pdf-wrap">
+          <iframe name="pdfframe" id="pdf" class="pdf" title="PDF preview"></iframe>
+          <div id="pdfview" class="pdfview hidden"></div>
+          <div id="pdf-empty" class="pdf-empty muted">Press <b>&nbsp;▶ Compile&nbsp;</b> to see the PDF</div>
+          <div id="logview" class="logview hidden"></div>
+          <div id="compiling" class="compiling hidden">Compiling…</div>
+        </div>
       </div>
     </div>
   </section>
 
+  <!-- New project dialog -->
+  <dialog id="new-dlg" class="wide">
+    <form id="new-form">
+      <h3>New project</h3>
+      <label class="field">Name <input type="text" id="new-name" placeholder="My paper" maxlength="200"></label>
+      <p class="small muted">Start from a template:</p>
+      <div id="template-list" class="templates"></div>
+      <div class="row end"><button type="button" id="new-cancel">Cancel</button><button type="submit" class="primary">Create</button></div>
+    </form>
+  </dialog>
+
   <!-- Share dialog -->
   <dialog id="share-dlg">
     <h3>Share project</h3>
-    <p class="muted small">Add as many collaborators as you like: Gmail, university or any email. They sign in with that address and the project appears in their list.</p>
-    <textarea id="share-emails" rows="3" placeholder="alice@gmail.com, bob@university.edu, …"></textarea>
-    <div class="row end"><button id="btn-add-members" class="primary">Add &amp; invite</button></div>
-    <div id="invite-actions" class="invite hidden">
-      <p class="small">Added! Now send them the invitation:</p>
-      <div class="row">
-        <a id="invite-gmail" class="btn" target="_blank" rel="noopener">Send with Gmail</a>
-        <a id="invite-mailto" class="btn">Send with mail app</a>
-        <button id="invite-copy">Copy invite text</button>
+    <div id="share-add">
+      <p class="muted small">Add as many collaborators as you like: Gmail, university or any email. They sign in with that address and the project appears in their list.</p>
+      <textarea id="share-emails" rows="3" placeholder="alice@gmail.com, bob@university.edu, …"></textarea>
+      <div class="row end">
+        <select id="share-role"><option value="edit">Can edit</option><option value="view">Can view (read-only)</option></select>
+        <button id="btn-add-members" class="primary">Add &amp; invite</button>
+      </div>
+      <div id="invite-actions" class="invite hidden">
+        <p class="small">Added! Now send them the invitation:</p>
+        <div class="row">
+          <a id="invite-gmail" class="btn" target="_blank" rel="noopener">Send with Gmail</a>
+          <a id="invite-mailto" class="btn">Send with mail app</a>
+          <button id="invite-copy">Copy invite text</button>
+        </div>
       </div>
     </div>
     <h4>Members</h4>
     <ul id="member-list" class="member-list"></ul>
     <div class="row end"><button id="btn-share-close">Close</button></div>
+  </dialog>
+
+  <!-- Version dialog -->
+  <dialog id="ver-dlg" class="wide">
+    <h3 id="ver-title"></h3>
+    <p class="small muted"><span class="d-rem">red</span> = only in this version, <span class="d-add">green</span> = only in the current file</p>
+    <pre id="ver-diff" class="diff"></pre>
+    <div class="row end">
+      <button id="ver-copy">Copy this version</button>
+      <button id="ver-restore" class="primary">Restore this version</button>
+      <button id="ver-close">Close</button>
+    </div>
+  </dialog>
+
+  <!-- Word count dialog -->
+  <dialog id="wc-dlg">
+    <h3>Word count</h3>
+    <div id="wc-body"></div>
+    <div class="row end"><button id="wc-close">Close</button></div>
   </dialog>
 
   <!-- Hidden form used to send files to the compiler -->

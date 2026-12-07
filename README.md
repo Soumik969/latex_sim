@@ -1,13 +1,30 @@
 # TeXTogether
 
-A free, collaborative LaTeX editor for your team, hosted on **GitHub Pages**.
+A free, collaborative LaTeX editor for your team, hosted on **GitHub Pages**: https://soumik969.github.io/latex_sim/
 
+**Writing**
 - ✍️ Real-time editing together: everyone's changes merge live, with colored cursors and an "online" indicator.
-- 📄 Full TeX Live compiler (pdfLaTeX, XeLaTeX, LuaLaTeX). The PDF preview sits next to the editor.
-- 📧 Invite unlimited collaborators by **any email** (Gmail, university, …). The site gives you a ready-made Gmail draft to send the invite.
-- 🔐 Sign in with **Google** or **email + password** (with email verification and password reset). Only invited people can open a project.
-- 📁 Multi-file projects (`.tex`, `.bib`, `.sty`, `.cls`, …), with a main file of your choice.
-- 💸 $0. GitHub Pages hosts the site, Firebase (Authentication + Firestore, free Spark plan) handles logins and data, and [texlive.net](https://texlive.net) compiles.
+- 📁 Projects with **folders**, text files (`.tex`, `.bib`, `.sty`, `.cls`, …) and **images** (`.png`, `.jpg`, `.svg`, `.gif`, `.webp`, `.pdf`). Drag & drop files or whole folders.
+- 🧩 **Templates**: Article, Thesis/Report, IEEE conference, Beamer presentation, CV, Letter, Blank.
+- 🗜️ **Upload a .zip** as a new project, and **download** any project as `.zip`.
+- 🔤 Spell check, word count, dark mode, font size, **Vim** keybindings, find & replace, autocomplete for brackets.
+
+**Compiling**
+- 📄 Full TeX Live: pdfLaTeX, XeLaTeX or LuaLaTeX, with BibTeX/Biber run automatically.
+- 🧭 Built-in PDF viewer with zoom that keeps your place when you recompile.
+- ⛔ **Readable errors and warnings** with file and line number. Click one to jump to it.
+
+**Reviewing**
+- 💬 **Comments** on selected text, with replies and resolve.
+- ✍️ **Track changes**: when switched on, edits become suggestions that others **accept or reject**.
+- 🕘 **History**: automatic versions every 10 minutes while editing, plus named versions. Compare with the current file and restore.
+- 🗨️ **Chat** per project.
+
+**People**
+- 📧 Invite unlimited collaborators by **any email** (Gmail, university, …), as **editors** or **read-only viewers**. The site gives you a ready-made Gmail draft for the invite.
+- 🔐 Sign in with **Google** or **email + password** (with verification and password reset). Only invited people can open a project.
+
+💸 $0: GitHub Pages hosts the site, Firebase (Authentication + Firestore, free Spark plan) handles logins and data, and [texlive.net](https://texlive.net) compiles.
 
 ## Setup (Firebase project `my-latex969`)
 
@@ -32,29 +49,36 @@ Repository **Settings → Pages** → Source *Deploy from a branch*, branch `mai
 Site: `https://soumik969.github.io/latex_sim/`
 
 ## Using it
-- **New project:** creates `main.tex` from a template.
-- **Compile:** click ▶ Compile or press `Ctrl/Cmd + S`. Tick **Auto** to recompile 2 seconds after you stop typing.
-- **Share:** enter any number of emails (separated by commas or new lines) → **Add & invite** → **Send with Gmail**. Invited people sign in with Google or create an account with that same email address and the project shows up in their list. Any member can invite others; only the owner can remove people or delete the project.
-- **Files:** **+** adds a file. Hover a file to rename it, delete it, or make it the main (★) file. Use `\input{chapter1}` and `\bibliography{refs}` as usual.
+- **New project:** choose a template, or click **Upload .zip** to import an existing project.
+- **Compile:** ▶ Compile or `Ctrl/Cmd + S`. Turn on auto-compile in **☰ Menu**. If there are errors, the **Logs** tab opens; click an error to jump to that line.
+- **Files:** use the buttons at the top of the file list (＋ new file, 📁 new folder, ⤒ upload) or drag & drop. Hover a file to rename/move it (type `folder/name.tex`), delete it, or make it the main (★) file.
+- **Images:** upload them, then use `\includegraphics[width=\linewidth]{figures/plot.png}`.
+- **Comments:** select text → 💬 Comments → write → *Comment on selection*.
+- **Track changes:** ✍️ Review → switch on *Track changes*. Everyone's edits become suggestions; accept or reject each one, or all at once.
+- **History:** 🕘 History → click a version to see what changed, then *Restore* it.
+- **Share:** 👥 Share → enter emails → choose *Can edit* or *Can view* → **Add & invite** → **Send with Gmail**. Any editor can invite people. Only the owner can change roles, remove people or delete the project.
+- **☰ Menu:** main file, compiler, theme, font size, keybindings, spell check, word count, download PDF or `.zip`.
 
 ## Limits of the free setup (good to know)
 | Thing | Limit |
 |---|---|
 | Collaborators per project | Unlimited |
-| Firestore free quota | 20,000 writes and 50,000 reads **per day**. Typing is saved about once per second while someone types, so a small team writing for a few hours a day fits. A large team typing all day may hit the limit (the site then stops saving until midnight Pacific time). Upgrading to the pay-as-you-go Blaze plan removes it and usually costs cents. |
-| Storage | 1 GiB, which is thousands of papers |
-| Images (`.png`, `.pdf` figures) | **Not supported yet.** The compiler accepts text files only. TikZ/pgfplots figures work. |
+| Firestore free quota | 20,000 writes and 50,000 reads **per day**. Typing is saved about once per second, so a small team writing a few hours a day fits. If you hit it, saving stops until midnight Pacific time; upgrading to the pay-as-you-go Blaze plan removes the limit and usually costs cents. |
+| Image size | Up to 700 KB each when stored; larger images are shrunk automatically on upload. |
+| Total size sent to the compiler | About 1 MB per compile (text + images). Images are shrunk automatically when needed. Large PDF figures may not fit, so export them as PNG/JPG. |
 | Compiler | texlive.net is a free community service. Documents are sent to it to compile (they aren't published), so don't use it for highly confidential work. |
+| Not available | Clicking between PDF and source (SyncTeX) and Overleaf's visual "rich text" editor. The free compiler doesn't return SyncTeX data. |
 
 ## Developing
 ```bash
 npm install
-npm run build     # bundles src/app.js → app.bundle.js (commit this file!)
+npm run build     # bundles src/ → dist/ (commit dist/!)
 python3 -m http.server 8080   # then open http://localhost:8080
 ```
-`app.bundle.js` is committed so that GitHub Pages needs no build step. Rebuild it after changing `src/app.js`.
+`dist/` is committed so that GitHub Pages needs no build step. Rebuild it after changing anything in `src/`.
 
 ### How it works
 - `src/app.js` uses CodeMirror 6 for the editor and Yjs (a CRDT) to merge edits. Each batch of edits is stored as a small update document in Firestore under `projects/<id>/files/<id>/updates`. Updates are periodically compacted into a single snapshot.
 - `firestore.rules` makes sure only signed-in users whose verified email is in a project's member list can read or write it.
-- Compiling posts all project files to `https://texlive.net/cgi-bin/latexcgi`, with the main file renamed to `document.tex`, and shows the result in the right-hand panel.
+- Compiling posts all project files to `https://texlive.net/cgi-bin/latexcgi`. The main file is renamed to `document.tex`, folders are flattened (`chapters/intro.tex` → `chapters__intro.tex`) with references rewritten to match, and images are converted in the browser into ASCII-only PDFs (`src/images.js`), because the service accepts text files only.
+- Comments and tracked changes are anchored with Yjs relative positions, so they stay attached to the right text while people edit.
