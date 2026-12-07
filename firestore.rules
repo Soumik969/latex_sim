@@ -60,6 +60,10 @@ service cloud.firestore {
           allow read: if isMember(pid);
           allow create, delete: if isEditor(pid);
         }
+        match /chunks/{cid} {
+          allow read: if isMember(pid);
+          allow write: if isEditor(pid);
+        }
         match /versions/{vid} {
           allow read: if isMember(pid);
           allow create, delete: if isEditor(pid);

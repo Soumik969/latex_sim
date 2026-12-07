@@ -1,0 +1,22 @@
+# Run the compile server with automatic HTTPS (Caddy + Let's Encrypt) on any Linux machine with Docker.
+#   DOMAIN=1-2-3-4.sslip.io docker compose up -d --build
+services:
+  compiler:
+    build: .
+    restart: unless-stopped
+    environment:
+      FIREBASE_PROJECT_ID: my-latex969
+      ALLOWED_ORIGINS: https://soumik969.github.io
+      DATA_DIR: /data
+    volumes:
+      - compiler-data:/data
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    command: caddy reverse-proxy --from ${DOMAIN} --to compiler:8080
+    volumes:
+      - caddy-data:/data
+volumes:
+  compiler-data:
+  caddy-data:

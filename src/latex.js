@@ -17,6 +17,17 @@ export function parseLog(log) {
       }
     }
     currentFile = fileNow();
+    const fl = L.match(/^(?:\.\/)?([^\s:()][^:()]*\.(?:tex|sty|cls|ltx|bbl|def|cfg)):(\d+): (.*)$/);
+    if (fl) {
+      if (/^==> Fatal error/.test(fl[3]) || /^Emergency stop/.test(fl[3])) continue;
+      let ctx = '';
+      for (let j = i + 1; j < Math.min(i + 40, lines.length); j++) {
+        const m = lines[j].match(/^l\.(\d+) ?(.*)/);
+        if (m) { ctx = m[2]; break; }
+      }
+      out.push({ type: 'error', msg: fl[3].trim(), file: fl[1], line: +fl[2], ctx });
+      continue;
+    }
     if (L.startsWith('! ')) {
       let msg = L.slice(2);
       let line = null;

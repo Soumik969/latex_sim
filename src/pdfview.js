@@ -18,6 +18,13 @@ export class PdfView {
       for (const e of entries) if (e.isIntersecting) this.renderPage(e.target);
     }, { root: this.el, rootMargin: '600px 0px' });
     this.el.addEventListener('scroll', () => this.reportPage());
+    this.el.addEventListener('dblclick', (e) => {
+      const div = e.target.closest('.pdf-page');
+      if (!div || !this.onDblClick) return;
+      const r = div.getBoundingClientRect();
+      const [w, h] = this.sizes[Number(div.dataset.page) - 1];
+      this.onDblClick(Number(div.dataset.page), ((e.clientX - r.left) / r.width) * w, ((e.clientY - r.top) / r.height) * h);
+    });
     new ResizeObserver(() => { if (this.doc && Math.abs(this.el.clientWidth - this.lastWidth) > 30) this.layout(); }).observe(this.el);
   }
 
@@ -75,6 +82,22 @@ export class PdfView {
     canvas.style.height = '100%';
     await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp, canvas }).promise;
     div.appendChild(canvas);
+  }
+
+  // Highlight a box (PDF points from the top-left) and scroll it into view
+  highlight(page, x, y, w, h) {
+    const div = this.el.children[page - 1];
+    if (!div) return;
+    const [pw, ph] = this.sizes[page - 1];
+    const s = div.clientWidth / pw;
+    x = Math.max(0, x); y = Math.max(0, y);
+    w = Math.min(w, pw - x); h = Math.min(h, ph - y);
+    const mark = document.createElement('div');
+    mark.className = 'pdf-hl';
+    Object.assign(mark.style, { left: `${x * s - 4}px`, top: `${y * s - 4}px`, width: `${Math.max(w, 20) * s + 8}px`, height: `${Math.max(h, 8) * s + 8}px` });
+    div.appendChild(mark);
+    this.el.scrollTo({ top: div.offsetTop + y * s - this.el.clientHeight / 3, behavior: 'smooth' });
+    setTimeout(() => mark.remove(), 2500);
   }
 
   setZoom(z) {

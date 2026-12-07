@@ -11,7 +11,7 @@ import {
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator,
   collection, doc, setDoc, getDocs, updateDoc, deleteDoc, onSnapshot, query, where, orderBy, limit,
-  limitToLast, writeBatch, serverTimestamp, arrayUnion, arrayRemove, Bytes,
+  limitToLast, writeBatch, serverTimestamp, arrayUnion, arrayRemove, Bytes, getDoc,
 } from 'firebase/firestore';
 import * as Y from 'yjs';
 import { yCollab } from 'y-codemirror.next';
@@ -27,7 +27,7 @@ import { zipSync, unzipSync } from 'fflate';
 import { diffLines } from 'diff';
 import { TEMPLATES } from './templates.js';
 import { parseLog, countWords } from './latex.js';
-import { imageToAsciiPdf, isImageName, mimeFor, shrinkForStorage } from './images.js';
+import { imageToAsciiPdf, isImageName, mimeFor } from './images.js';
 import { PdfView } from './pdfview.js';
 
 const $ = (s) => document.querySelector(s);
@@ -122,7 +122,39 @@ const ext = (n) => n.split('.').pop().toLowerCase();
 const isTextName = (n) => TEXT_EXT.includes(ext(n));
 const PATH_RE = /^([A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.[A-Za-z0-9]+$/;
 const FOLDER_RE = /^([A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
-const MAX_BINARY = 700 * 1024; // Firestore documents are limited to 1 MiB
+// Firestore documents are limited to 1 MiB, so bigger files are split into 900 KB pieces ("chunks").
+const MAX_INLINE = 700 * 1024;
+const CHUNK = 900 * 1024;
+const MAX_UPLOAD = 50 * 1024 * 1024;
+const LARGE_TEXT = 400 * 1024; // bigger text files are stored as read-only files instead of live documents
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function sha256(bytes) {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return [...h].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+// Local cache of big files in the browser (IndexedDB), keyed by content hash
+const idb = new Promise((resolve) => {
+  try {
+    const r = indexedDB.open('tt-blobs', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('b');
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => resolve(null);
+  } catch { resolve(null); }
+});
+async function cacheGet(hash) {
+  const d = await idb;
+  if (!d || !hash) return null;
+  return new Promise((res) => {
+    const q = d.transaction('b').objectStore('b').get(hash);
+    q.onsuccess = () => res(q.result || null);
+    q.onerror = () => res(null);
+  });
+}
+async function cachePut(hash, bytes) {
+  const d = await idb;
+  if (!d || !hash) return;
+  try { d.transaction('b', 'readwrite').objectStore('b').put(bytes, hash); } catch { /* ignore */ }
+}
 const cleanPath = (p) => p.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').replace(/\/+/g, '/').replace(/\s+/g, '_');
 
 // Firestore paths
@@ -135,6 +167,7 @@ const awareCol = (pid) => collection(db, 'projects', pid, 'aware');
 const commentsCol = (pid) => collection(db, 'projects', pid, 'comments');
 const changesCol = (pid) => collection(db, 'projects', pid, 'changes');
 const messagesCol = (pid) => collection(db, 'projects', pid, 'messages');
+const chunksCol = (pid, fid) => collection(db, 'projects', pid, 'files', fid, 'chunks');
 
 // ---------- Auth ----------
 let user = null;
@@ -251,6 +284,7 @@ $('#project-list').onclick = async (ev) => {
     for (const f of files.docs) {
       await deleteAll((await getDocs(updatesCol(pid, f.id))).docs);
       await deleteAll((await getDocs(versionsCol(pid, f.id))).docs);
+      await deleteAll((await getDocs(chunksCol(pid, f.id))).docs);
     }
     await deleteAll(files.docs);
     for (const c of [presenceCol, awareCol, commentsCol, changesCol, messagesCol]) await deleteAll((await getDocs(c(pid))).docs);
@@ -305,17 +339,16 @@ $('#zip-input').onchange = async (ev) => {
     for (const p of paths) {
       const name = cleanPath(p.slice(strip.length));
       if (!PATH_RE.test(name)) { skipped.push(p); continue; }
-      if (isTextName(name)) files.push({ name, text: new TextDecoder().decode(entries[p]) });
-      else if (isImageName(name)) {
-        try { files.push({ name, bytes: (await shrinkForStorage(entries[p], name, MAX_BINARY)).bytes }); } catch { skipped.push(p); }
-      } else skipped.push(p);
+      if (entries[p].length > MAX_UPLOAD) { skipped.push(`${p} (over ${MAX_UPLOAD / 1048576} MB)`); continue; }
+      if (isTextName(name) && entries[p].length <= LARGE_TEXT) files.push({ name, text: new TextDecoder().decode(entries[p]) });
+      else files.push({ name, bytes: entries[p], largeText: isTextName(name) });
     }
     if (!files.length) return toast('No usable files found in the zip.');
     const main = files.find((x) => x.name === 'main.tex' && /\\documentclass/.test(x.text))
       || files.find((x) => x.text && /\\documentclass/.test(x.text)) || files.find((x) => x.text);
     if (main) main.main = true;
     await createProject(f.name.replace(/\.zip$/i, ''), files);
-    if (skipped.length) toast(`Imported. Skipped ${skipped.length} unsupported file(s): ${skipped.slice(0, 5).join(', ')}${skipped.length > 5 ? '…' : ''}`, 8000);
+    if (skipped.length) toast(`Imported. Skipped ${skipped.length} file(s): ${skipped.slice(0, 5).join(', ')}${skipped.length > 5 ? '…' : ''}`, 8000);
   } catch (e) {
     toast(`Could not import zip: ${niceError(e)}`);
   }
@@ -326,6 +359,55 @@ const yUpdateFor = (text) => {
   d.getText('t').insert(0, text);
   return Bytes.fromUint8Array(Y.encodeStateAsUpdate(d));
 };
+
+// Save a binary (or large text) file: small ones inline, big ones split into chunks.
+async function storeBinary(pid, fref, name, bytes, { largeText = false } = {}) {
+  const hash = await sha256(bytes);
+  const base = { name, binary: true, size: bytes.length, mime: largeText ? 'text/plain' : mimeFor(name), hash, created: serverTimestamp() };
+  if (largeText) base.largeText = true;
+  if (bytes.length <= MAX_INLINE) {
+    await setDoc(fref, { ...base, data: Bytes.fromUint8Array(bytes), chunks: 0 });
+  } else {
+    const n = Math.ceil(bytes.length / CHUNK);
+    for (let i = 0; i < n; i += 8) {
+      const b = writeBatch(db);
+      for (let j = i; j < Math.min(n, i + 8); j++) {
+        b.set(doc(chunksCol(pid, fref.id), String(j).padStart(5, '0')), { i: j, hash, d: Bytes.fromUint8Array(bytes.subarray(j * CHUNK, (j + 1) * CHUNK)) });
+      }
+      await b.commit();
+    }
+    await setDoc(fref, { ...base, chunks: n });
+    const stale = (await getDocs(chunksCol(pid, fref.id))).docs.filter((d) => d.data().hash !== hash);
+    await deleteAll(stale);
+  }
+  cachePut(hash, bytes);
+  return hash;
+}
+async function getBytes(F) {
+  if (F.bytes) return F.bytes;
+  if (F.data) return (F.bytes = F.data.toUint8Array());
+  const cached = await cacheGet(F.hash);
+  if (cached) return (F.bytes = cached);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const s = await getDocs(query(chunksCol(P.pid, F.fid), orderBy('i')));
+    const parts = s.docs.map((d) => d.data()).filter((d) => d.hash === F.hash).map((d) => d.d.toUint8Array());
+    const total = parts.reduce((n, p) => n + p.length, 0);
+    if (total === F.size) {
+      const out = new Uint8Array(total);
+      let o = 0;
+      for (const p of parts) { out.set(p, o); o += p.length; }
+      cachePut(F.hash, out);
+      return (F.bytes = out);
+    }
+    await sleep(1500);
+  }
+  throw new Error(`Could not load ${F.name}. Try again in a moment.`);
+}
+async function hashOf(F) {
+  if (F.hash) return F.hash;
+  if (!F._hash) F._hash = await sha256(await getBytes(F));
+  return F._hash;
+}
 
 // files: [{name, text} | {name, bytes}], one with main: true
 async function createProject(name, files) {
@@ -347,14 +429,15 @@ async function createProject(name, files) {
         b.set(doc(updatesCol(pid, f.ref.id)), { u: yUpdateFor(f.text), t: serverTimestamp() });
         ops += 2;
         size += f.text.length * 2;
-      } else {
-        b.set(f.ref, { name: f.name, binary: true, data: Bytes.fromUint8Array(f.bytes), size: f.bytes.length, mime: mimeFor(f.name), created: serverTimestamp() });
-        ops += 1;
-        size += f.bytes.length;
       }
       if (ops > 300 || size > 4e6) { await b.commit(); b = writeBatch(db); ops = 0; size = 0; }
     }
     if (ops) await b.commit();
+    const bins = items.filter((f) => f.bytes);
+    for (let i = 0; i < bins.length; i++) {
+      toast(`Uploading files… ${i + 1}/${bins.length}`, 20000);
+      await storeBinary(pid, bins[i].ref, bins[i].name, bins[i].bytes, { largeText: bins[i].largeText });
+    }
     location.hash = `#/p/${pid}`;
   } catch (e) {
     toast(`Could not create project: ${niceError(e)}`);
@@ -514,11 +597,14 @@ function startProjectListeners(p) {
       const ex = p.files.get(fid);
       if (!ex) {
         if (d.folder) p.files.set(fid, { fid, name: d.name, folder: true, loaded: true, destroy() {} });
-        else if (d.binary) p.files.set(fid, { fid, name: d.name, binary: true, data: d.data, size: d.size, mime: d.mime, loaded: true, destroy() {} });
+        else if (d.binary) p.files.set(fid, { fid, name: d.name, binary: true, data: d.data, size: d.size, mime: d.mime, hash: d.hash, largeText: d.largeText, loaded: true, destroy() {} });
         else p.files.set(fid, startFileSync(p, fid, d.name));
       } else {
         ex.name = d.name;
-        if (d.binary) { ex.data = d.data; ex.size = d.size; ex.mime = d.mime; p.imgCache.delete(fid); if (p.active === fid) selectFile(fid, true); }
+        if (d.binary && (d.hash !== ex.hash || d.size !== ex.size || !d.hash)) {
+          Object.assign(ex, { data: d.data, size: d.size, mime: d.mime, hash: d.hash, largeText: d.largeText, bytes: null, _hash: null });
+          if (p.active === fid) selectFile(fid, true);
+        }
       }
     }
     if (!p.active || !p.files.has(p.active)) {
@@ -767,16 +853,28 @@ function selectFile(fid, force = false) {
   if (P.panel === 'comments' || P.panel === 'review' || P.panel === 'history') renderPanel();
 }
 
-function showBinary(F) {
+async function showBinary(F) {
   for (const G of P.files.values()) if (G.awareness && G.awareness.getLocalState() !== null) G.awareness.setLocalState(null);
-  const url = URL.createObjectURL(new Blob([F.data.toUint8Array()], { type: F.mime || mimeFor(F.name) }));
-  const isPdf = (F.mime || mimeFor(F.name)) === 'application/pdf';
+  $('#editor').innerHTML = `<p class="editor-loading muted">Loading ${esc(F.name)} (${(F.size / 1048576).toFixed(1)} MB)…</p>`;
+  let bytes;
+  try { bytes = await getBytes(F); } catch (e) { $('#editor').innerHTML = `<p class="editor-loading">${esc(e.message)}</p>`; return; }
+  if (P?.active !== F.fid) return;
+  const mime = F.mime || mimeFor(F.name);
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  const isPdf = mime === 'application/pdf';
+  const kind = F.largeText ? 'text' : isPdf ? 'pdf' : isImageName(F.name) ? 'image' : 'other';
+  const preview = {
+    text: `<p class="muted small">This text file is large (${Math.round(F.size / 1024)} KB), so it is stored as a read-only file. Edit it on your computer and upload it again to change it.</p><pre class="bigtext">${esc(new TextDecoder().decode(bytes.subarray(0, 200000)))}${bytes.length > 200000 ? '\n…' : ''}</pre>`,
+    pdf: `<iframe src="${url}" class="binary-pdf"></iframe>`,
+    image: '<img src="URL" alt="">'.replace('URL', url),
+    other: '<p class="muted">No preview for this file type. It is included when compiling with your own compile server.</p>',
+  }[kind];
   $('#editor').innerHTML = `
     <div class="binary-view">
-      <div class="row"><b>${esc(F.name)}</b><span class="muted small">${Math.round((F.size || 0) / 1024)} KB</span><span class="spacer"></span>
+      <div class="row"><b>${esc(F.name)}</b><span class="muted small">${F.size > 1048576 ? `${(F.size / 1048576).toFixed(1)} MB` : `${Math.round((F.size || 0) / 1024)} KB`}</span><span class="spacer"></span>
       <a class="btn" href="${url}" download="${esc(F.name.split('/').pop())}">Download</a></div>
-      ${isPdf ? `<iframe src="${url}" class="binary-pdf"></iframe>` : `<img src="${url}" alt="">`}
-      <p class="muted small">Use it in LaTeX with <code>\\includegraphics[width=\\linewidth]{${esc(F.name)}}</code></p>
+      ${preview}
+      ${kind === 'image' || kind === 'pdf' ? `<p class="muted small">Use it in LaTeX with <code>\\includegraphics[width=\\linewidth]{${esc(F.name)}}</code></p>` : ''}
     </div>`;
 }
 
@@ -841,7 +939,10 @@ function updateStatus() {
   }
   if (P.readOnly) bits.push('<span class="pill">Read-only</span>');
   if (P.meta?.track) bits.push('<span class="pill track">Track changes ON</span>');
-  if (P.compileMode === 'form') bits.push('<span class="muted">compiler: basic mode</span>');
+  if (compilerUrl()) bits.push('<span class="muted">compiler: own server</span>');
+  else if (P.compileMode === 'form') bits.push('<span class="muted">compiler: texlive.net (basic mode)</span>');
+  else bits.push('<span class="muted">compiler: texlive.net</span>');
+  $('#sync-to-pdf').classList.toggle('hidden', !compilerUrl() || !P.view);
   $('#statusbar').innerHTML = bits.join(' · ');
 }
 
@@ -974,7 +1075,7 @@ function renderFiles() {
     }
     for (const F of node.files.sort((a, b) => a.name.localeCompare(b.name))) {
       const base = F.name.split('/').pop();
-      const icon = ic(F.binary ? (F.mime === 'application/pdf' ? 'file' : 'image') : ext(F.name) === 'bib' ? 'book' : 'file-text', 'ftype');
+      const icon = ic(F.binary ? (F.largeText ? 'file-text' : F.mime === 'application/pdf' || !isImageName(F.name) ? 'file' : 'image') : ext(F.name) === 'bib' ? 'book' : 'file-text', 'ftype');
       html.push(`<li data-fid="${F.fid}" class="${F.fid === P.active ? 'active' : ''}" style="--d:${depth}">
         <span class="fname">${F.fid === mainFid ? ic('star', 'fill star ftype') : icon} ${esc(base)}</span>
         ${ro ? '' : `<span class="acts">
@@ -1052,6 +1153,7 @@ async function deleteFile(F) {
     await deleteAll((await getDocs(updatesCol(pid, F.fid))).docs);
     await deleteAll((await getDocs(versionsCol(pid, F.fid))).docs);
   }
+  if (F.binary && !F.data) await deleteAll((await getDocs(chunksCol(pid, F.fid))).docs);
   await deleteDoc(doc(filesCol(pid), F.fid));
 }
 
@@ -1134,7 +1236,8 @@ async function uploadFiles(list, folder) {
     if (!PATH_RE.test(name)) { problems.push(`${path} (bad name)`); continue; }
     try {
       const existing = [...P.files.values()].find((G) => G.name === name);
-      if (isTextName(name)) {
+      if (file.size > MAX_UPLOAD) { problems.push(`${path} is larger than ${MAX_UPLOAD / 1048576} MB`); continue; }
+      if (isTextName(name) && file.size <= LARGE_TEXT) {
         const text = await file.text();
         if (existing?.ytext) {
           existing.ydoc.transact(() => { existing.ytext.delete(0, existing.ytext.length); existing.ytext.insert(0, text); }, 'upload');
@@ -1145,14 +1248,13 @@ async function uploadFiles(list, folder) {
           b.set(doc(updatesCol(pid, r.id)), { u: yUpdateFor(text), t: serverTimestamp() });
           await b.commit();
         } else { problems.push(`${path} (name in use)`); continue; }
-      } else if (isImageName(name)) {
-        toast(`Uploading ${path}…`, 15000);
-        const { bytes, converted } = await shrinkForStorage(new Uint8Array(await file.arrayBuffer()), name, MAX_BINARY);
-        const data = { name, binary: true, data: Bytes.fromUint8Array(bytes), size: bytes.length, mime: converted || mimeFor(name), created: serverTimestamp() };
+      } else {
         if (existing && !existing.binary) { problems.push(`${path} (name in use)`); continue; }
-        await setDoc(existing ? doc(filesCol(pid), existing.fid) : doc(filesCol(pid)), data);
-        if (converted) problems.push(`${path} was shrunk to fit (${Math.round(bytes.length / 1024)} KB)`);
-      } else { problems.push(`${path} (unsupported type)`); continue; }
+        toast(`Uploading ${path} (${(file.size / 1048576).toFixed(1)} MB)…`, 60000);
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        await storeBinary(pid, existing ? doc(filesCol(pid), existing.fid) : doc(filesCol(pid)), name, bytes, { largeText: isTextName(name) });
+        if (isTextName(name)) problems.push(`${path} is large, so it was stored read-only`);
+      }
       done++;
     } catch (e) {
       problems.push(`${path}: ${niceError(e)}`);
@@ -1175,7 +1277,7 @@ async function downloadZip() {
   for (const F of P.files.values()) {
     if (F.folder) continue;
     if (!F.loaded) return toast('Still loading files, try again in a second');
-    files[F.name] = F.binary ? F.data.toUint8Array() : new TextEncoder().encode(F.ytext.toString());
+    files[F.name] = F.binary ? await getBytes(F) : new TextEncoder().encode(F.ytext.toString());
   }
   downloadBlob(new Blob([zipSync(files, { level: 6 })], { type: 'application/zip' }), `${safeName(P.meta.name)}.zip`);
 }
@@ -1205,13 +1307,18 @@ async function buildCompileParts(scale = 1) {
   };
   const parts = [];
   const imgExts = new Set();
+  const skippedForPublic = [];
   for (const F of files) {
     if (F === main) continue;
-    if (F.binary) {
-      const key = `${F.fid}:${F.size}:${scale}`;
-      if (!P.imgCache.has(key)) P.imgCache.set(key, await imageToAsciiPdf(F.data.toUint8Array(), F.name, scale));
+    if (F.binary && F.largeText) {
+      parts.push({ name: flat(F.name), content: rewrite(new TextDecoder().decode(await getBytes(F))) });
+    } else if (F.binary && isImageName(F.name)) {
+      const key = `${await hashOf(F)}:${scale}`;
+      if (!P.imgCache.has(key)) P.imgCache.set(key, await imageToAsciiPdf(await getBytes(F), F.name, scale));
       parts.push({ name: flat(F.name), content: P.imgCache.get(key), image: true });
       if (ext(F.name) !== 'pdf') imgExts.add(F.name.split('.').pop());
+    } else if (F.binary) {
+      skippedForPublic.push(F.name);
     } else {
       parts.push({ name: flat(F.name), content: rewrite(F.ytext.toString()) });
     }
@@ -1221,6 +1328,7 @@ async function buildCompileParts(scale = 1) {
     ? `\\AtBeginDocument{\\csname @ifpackageloaded\\endcsname{graphics}{${[...imgExts].map((e) => `\\DeclareGraphicsRule{.${e}}{pdf}{.${e}}{}`).join('')}}{}}`
     : '';
   parts.unshift({ name: 'document.tex', content: prefix + rewrite(main.ytext.toString()) });
+  if (skippedForPublic.length) toast(`Not sent to the free compiler (needs your own compile server): ${skippedForPublic.join(', ')}`, 7000);
   return { parts, main };
 }
 if (emulators) { window.__buildCompileParts = buildCompileParts; window.__P = () => P; }
@@ -1234,6 +1342,7 @@ async function compile(mode = 'view') { // 'view' | 'download' | 'log'
   compiling = true;
   $('#compiling').classList.remove('hidden');
   try {
+    if (compilerUrl()) { await compileOnServer(mode); return; }
     let built;
     let size = 0;
     for (const scale of [1, 0.7, 0.5, 0.35, 0.25]) {
@@ -1242,7 +1351,7 @@ async function compile(mode = 'view') { // 'view' | 'download' | 'log'
       if (size <= FORM_LIMIT || !built.parts.some((x) => x.image)) break;
     }
     if (size > FORM_LIMIT) {
-      throw new Error(`Project is too large for the free compiler (${Math.round(size / 1024)} KB of max ~970 KB). Use smaller images or fewer PDF figures.`);
+      throw new Error(`Project is too large for the free compiler (${Math.round(size / 1024)} KB of max ~970 KB). Set up your own compile server (see README) to remove this limit, or use smaller images.`);
     }
     const fd = new FormData();
     for (const x of built.parts) { fd.append('filecontents[]', x.content); fd.append('filename[]', x.name); }
@@ -1282,6 +1391,93 @@ async function compile(mode = 'view') { // 'view' | 'download' | 'log'
   }
 }
 
+// ---------- Own compile server (see server/) ----------
+const compilerUrl = () => (localStorage.getItem('tt-compiler') ?? window.COMPILER_URL ?? '').trim().replace(/\/+$/, '');
+async function serverFetch(pathname, opts = {}) {
+  const token = await user.getIdToken();
+  const res = await fetch(`${compilerUrl()}${pathname}`, { ...opts, headers: { Authorization: `Bearer ${token}`, ...(opts.headers || {}) } });
+  if (!res.ok && res.status !== 409) {
+    const j = await res.json().catch(() => ({}));
+    throw new Error(`Compile server: ${j.error || res.statusText || res.status}`);
+  }
+  return res;
+}
+async function compileOnServer(mode) {
+  const files = [...P.files.values()].filter((F) => !F.folder);
+  const main = P.files.get(P.meta?.mainFile);
+  if (!main || main.binary) throw new Error('Choose a main .tex file in ☰ Menu');
+  const enc8 = new TextEncoder();
+  const entries = [];
+  for (const F of files) {
+    if (F.binary) entries.push({ F, path: F.name, hash: await hashOf(F) });
+    else { const bytes = enc8.encode(F.ytext.toString()); entries.push({ F, path: F.name, hash: await sha256(bytes), bytes }); }
+  }
+  const manifest = { projectId: P.pid, main: main.name, engine: P.meta?.engine || 'pdflatex', files: entries.map((e) => ({ path: e.path, hash: e.hash })) };
+  let missing = (await (await serverFetch('/missing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hashes: [...new Set(entries.map((e) => e.hash))] }) })).json()).missing;
+  let result;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const fd = new FormData();
+    fd.append('manifest', JSON.stringify(manifest));
+    const sent = new Set();
+    for (const e of entries) {
+      if (!missing.includes(e.hash) || sent.has(e.hash)) continue;
+      sent.add(e.hash);
+      fd.append('blob', new Blob([e.bytes || await getBytes(e.F)]), e.hash);
+    }
+    if (sent.size) $('#compiling').textContent = `Uploading ${sent.size} file(s)…`;
+    const res = await serverFetch('/compile', { method: 'POST', body: fd });
+    $('#compiling').textContent = 'Compiling…';
+    if (res.status === 409) { missing = (await res.json()).missing; continue; }
+    result = await res.json();
+    break;
+  }
+  if (!result) throw new Error('Compile server could not get all files');
+  P.compileMode = 'server';
+  P.lastBuild = result.build;
+  updateStatus();
+  setLog(result.log, result.status === 'failure');
+  if (result.build) {
+    const pdf = await (await fetch(`${compilerUrl()}/build/${result.build}.pdf`)).blob();
+    if (mode === 'download') downloadBlob(pdf, `${safeName(P.meta.name)}.pdf`);
+    else if (mode !== 'log') await showPdf(pdf);
+    if (result.status === 'errors' && mode !== 'log') toast('Compiled with errors. See the Logs tab.', 4000);
+  }
+  if (mode === 'log') showPdfTab('log');
+}
+
+// SyncTeX: source → PDF (button) and PDF → source (double-click the PDF)
+async function syncToPdf() {
+  if (!compilerUrl() || !P?.view || !P.lastBuild) return toast('Compile first (needs your own compile server).');
+  const F = P.files.get(P.active);
+  const line = P.view.state.doc.lineAt(P.view.state.selection.main.head).number;
+  try {
+    const { boxes = [] } = await (await serverFetch('/synctex', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId: P.pid, dir: 'view', file: F.name, line }) })).json();
+    if (!boxes.length) return toast('No matching place in the PDF for this line.');
+    showPdfTab('pdf');
+    const b = boxes[0];
+    const lh = Math.min(b.H || 12, 14); // highlight the line at the baseline, not the whole paragraph
+    pdfView.highlight(b.page, b.h, b.v - lh, b.W, lh + 3);
+  } catch (e) { toast(e.message); }
+}
+async function syncToSource(page, x, y) {
+  if (!compilerUrl() || !P?.lastBuild) return;
+  try {
+    const r = await (await serverFetch('/synctex', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId: P.pid, dir: 'edit', page, x, y }) })).json();
+    if (!r.file) return;
+    const F = [...P.files.values()].find((G) => G.name === r.file);
+    if (!F) return;
+    selectFile(F.fid);
+    const go = (n = 0) => {
+      if ((!P.view || P.active !== F.fid) && n < 30) return setTimeout(() => go(n + 1), 100);
+      if (!P.view) return;
+      const ln = P.view.state.doc.line(Math.max(1, Math.min(r.line || 1, P.view.state.doc.lines)));
+      P.view.dispatch({ selection: { anchor: ln.from, head: ln.to }, scrollIntoView: true });
+      P.view.focus();
+    };
+    go();
+  } catch (e) { toast(e.message); }
+}
+
 function submitForm(parts, mode) {
   const form = $('#compile-form');
   form.innerHTML = '';
@@ -1307,6 +1503,8 @@ function submitForm(parts, mode) {
 }
 
 const pdfView = new PdfView($('#pdfview'), (n, total) => { $('#pdf-page').textContent = `${n} / ${total}`; });
+pdfView.onDblClick = (page, x, y) => syncToSource(page, x, y);
+$('#sync-to-pdf').onclick = () => syncToPdf();
 $('#zoom-in').onclick = () => pdfView.setZoom(pdfView.zoom * 1.2);
 $('#zoom-out').onclick = () => pdfView.setZoom(pdfView.zoom / 1.2);
 $('#zoom-fit').onclick = () => pdfView.setZoom(1);
@@ -1333,7 +1531,9 @@ async function showPdf(blob) {
 function fileFromLog(name) {
   if (!name || name === 'document.tex' || name === 'document') return P.files.get(P.meta?.mainFile);
   const n = name.replace(/^\.\//, '');
-  return [...P.files.values()].find((F) => !F.folder && (flat(F.name) === n || flat(F.name) === `${n}.tex`));
+  const main = P.files.get(P.meta?.mainFile);
+  if (P.compileMode === 'server' && main && (n === main.name)) return main;
+  return [...P.files.values()].find((F) => !F.folder && (F.name === n || F.name === `${n}.tex` || flat(F.name) === n || flat(F.name) === `${n}.tex`));
 }
 
 function setLog(text, failedCompile = false) {
@@ -1654,6 +1854,8 @@ function renderSettings(body) {
       ${['pdflatex', 'xelatex', 'lualatex'].map((e) => `<option value="${e}" ${e === (P.meta.engine || 'pdflatex') ? 'selected' : ''}>${{ pdflatex: 'pdfLaTeX', xelatex: 'XeLaTeX', lualatex: 'LuaLaTeX' }[e]}</option>`).join('')}
     </select></label>
     <label class="chk"><input type="checkbox" id="set-auto" ${settings.auto ? 'checked' : ''}> Auto-compile while typing</label>
+    <label class="field col-field">Compile server <input type="text" id="set-server" placeholder="empty = free texlive.net" value="${esc(compilerUrl())}"></label>
+    <p class="muted small" id="server-status"></p>
     <h4>Editor</h4>
     <label class="field">Theme <select id="set-theme"><option value="light">Light</option><option value="dark" ${settings.theme === 'dark' ? 'selected' : ''}>Dark</option></select></label>
     <label class="field">Font size <select id="set-font">${[12, 13, 14, 15, 16, 18, 20].map((s) => `<option ${s === settings.fontSize ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
@@ -1679,6 +1881,23 @@ function renderSettings(body) {
   $('#set-main').onchange = (e) => updateDoc(projDoc(P.pid), { mainFile: e.target.value }).catch((er) => toast(niceError(er)));
   $('#set-engine').onchange = (e) => updateDoc(projDoc(P.pid), { engine: e.target.value }).catch((er) => toast(niceError(er)));
   $('#set-auto').onchange = (e) => { settings.auto = e.target.checked; saveSettings(); };
+  const checkServer = async () => {
+    const u = compilerUrl();
+    if (!u) { $('#server-status').textContent = 'Using the free public compiler (about 1 MB per compile).'; return; }
+    $('#server-status').textContent = 'Checking server…';
+    try {
+      const j = await (await fetch(`${u}/health`)).json();
+      $('#server-status').textContent = j.ok ? `✓ Connected. Files up to ${j.maxFileMB} MB, SyncTeX enabled.` : 'Server did not answer correctly.';
+    } catch { $('#server-status').textContent = '✗ Cannot reach this server.'; }
+  };
+  $('#set-server').onchange = (e) => {
+    const v = e.target.value.trim();
+    if (v === (window.COMPILER_URL || '')) localStorage.removeItem('tt-compiler'); else localStorage.setItem('tt-compiler', v);
+    P.lastBuild = null;
+    updateStatus();
+    checkServer();
+  };
+  checkServer();
   $('#set-theme').onchange = (e) => { settings.theme = e.target.value; saveSettings(); document.body.classList.toggle('dark', settings.theme === 'dark'); reconfigureEditor(); };
   $('#set-font').onchange = (e) => { settings.fontSize = +e.target.value; saveSettings(); reconfigureEditor(); };
   $('#set-keys').onchange = (e) => { settings.keys = e.target.value; saveSettings(); reconfigureEditor(); };

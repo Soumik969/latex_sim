@@ -1,0 +1,11 @@
+{
+  "name": "textogether-compiler",
+  "private": true,
+  "type": "module",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "dependencies": {
+    "busboy": "^1.6.0",
+    "jose": "^5.9.6"
+  }
+}

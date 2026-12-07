@@ -59,15 +59,21 @@ Site: `https://soumik969.github.io/latex_sim/`
 - **Share:** 👥 Share → enter emails → choose *Can edit* or *Can view* → **Add & invite** → **Send with Gmail**. Any editor can invite people. Only the owner can change roles, remove people or delete the project.
 - **☰ Menu:** main file, compiler, theme, font size, keybindings, spell check, word count, download PDF or `.zip`.
 
+## Heavy projects: your own compile server
+The free public compiler accepts about **1 MB per compile**. For big theses, many images or large PDF figures, run your own compile server ([`server/`](server/README.md)). It has no practical size limit, recompiles faster (only changed files are uploaded), and adds **SyncTeX** (Show in PDF → / double-click the PDF to jump to the source).
+Deploy it on Google Cloud Run in your Firebase project (about $0.50/month) or free on an Oracle Cloud VM. Then set `window.COMPILER_URL` in `firebase-config.js`.
+
+Large files are stored in pieces in Firestore, so uploads of up to **50 MB per file** work with either compiler.
+
 ## Limits of the free setup (good to know)
 | Thing | Limit |
 |---|---|
 | Collaborators per project | Unlimited |
 | Firestore free quota | 20,000 writes and 50,000 reads **per day**. Typing is saved about once per second, so a small team writing a few hours a day fits. If you hit it, saving stops until midnight Pacific time; upgrading to the pay-as-you-go Blaze plan removes the limit and usually costs cents. |
-| Image size | Up to 700 KB each when stored; larger images are shrunk automatically on upload. |
-| Total size sent to the compiler | About 1 MB per compile (text + images). Images are shrunk automatically when needed. Large PDF figures may not fit, so export them as PNG/JPG. |
+| File size | Up to 50 MB per file (stored in pieces). Text files over 400 KB are stored read-only. Firestore's free storage is 1 GB in total. |
+| Free compiler (texlive.net) | About 1 MB per compile; images are shrunk automatically. **No limit with your own compile server.** |
 | Compiler | texlive.net is a free community service. Documents are sent to it to compile (they aren't published), so don't use it for highly confidential work. |
-| Not available | Clicking between PDF and source (SyncTeX) and Overleaf's visual "rich text" editor. The free compiler doesn't return SyncTeX data. |
+| Not available | Overleaf's visual "rich text" editor. SyncTeX needs your own compile server. |
 
 ## Developing
 ```bash
