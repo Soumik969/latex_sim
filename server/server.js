@@ -142,16 +142,20 @@ async function texlive() {
   return texliveId;
 }
 async function preambleFormat(dir, m, files, engine) {
-  if (FMT_OFF || engine !== 'pdflatex' || m.main.includes('/')) return null;
+  if (FMT_OFF) return { why: 'turned off on this compiler' };
+  if (engine !== 'pdflatex') return { why: `only works with pdfLaTeX (this project uses ${engine === 'xelatex' ? 'XeLaTeX' : 'LuaLaTeX'})` };
+  if (m.main.includes('/')) return { why: 'the compiled file is in a folder' };
   const text = await fsp.readFile(path.join(dir, m.main), 'utf8').catch(() => '');
-  if (text.startsWith('%&')) return null;
+  if (text.startsWith('%&')) return { why: 'the file chooses its own format (%&)' };
   const code = text.replace(/(^|[^\\])%.*$/gm, '$1');
   const b = code.search(/\\begin\s*\{document\}/);
-  if (b < 0) return null;
+  if (b < 0) return { why: 'no \\begin{document} in the compiled file' };
   const pre = code.slice(0, b);
-  if (!/\\documentclass/.test(pre) || FMT_RISKY.test(pre)) return null;
+  if (!/\\documentclass/.test(pre)) return { why: 'no \\documentclass in the compiled file' };
+  const risky = pre.match(FMT_RISKY);
+  if (risky) return { why: `the preamble uses ${risky[0].replace(/\s+/g, ' ').slice(0, 60)}, which can't be cached` };
   const id = await texlive();
-  if (!id) return null;
+  if (!id) return { why: 'could not identify the TeX installation' };
   const h = crypto.createHash('sha256').update(id).update('\0').update(pre);
   // local files the preamble may read: anything it names, and all local packages and classes
   for (const f of files) {
@@ -159,7 +163,7 @@ async function preambleFormat(dir, m, files, engine) {
     const bare = f.path.replace(/\.[^./]+$/, '');
     if (/\.(sty|cls|def|cfg|clo|fd|ldf|dtx|ins)$/i.test(f.path) || pre.includes(f.path) || pre.includes(bare)) h.update(`\0${f.path}:${f.hash}`);
   }
-  return `ttpre-${h.digest('hex').slice(0, 20)}`;
+  return { name: `ttpre-${h.digest('hex').slice(0, 20)}` };
 }
 async function removeFormats(dir, keep) {
   for (const e of await fsp.readdir(dir).catch(() => [])) if (/^ttpre-[0-9a-f]+\.(fmt|log|fls)$/.test(e) && !e.startsWith(`${keep}.`)) await fsp.rm(path.join(dir, e), { force: true });
@@ -318,35 +322,51 @@ async function handleCompile(req, res) {
     const base = m.main.replace(/\.tex$/, '');
     const pdf = path.join(dir, `${base}.pdf`);
     // cached preamble: use it if it is ready; build it after this compile once the preamble has stayed the same twice
-    const fmt = await preambleFormat(dir, m, files, engine).catch(() => null);
+    const pf = await preambleFormat(dir, m, files, engine).catch((e) => ({ why: String(e.message || e) }));
+    const fmt = pf.name || null;
     const st = fmtState.get(dir) || { bad: new Set() };
     fmtState.set(dir, st);
     let useFmt = fmt && !st.bad.has(fmt) && await exists(path.join(dir, `${fmt}.fmt`)) ? fmt : null;
     buildFmt = fmt && !useFmt && !st.bad.has(fmt) && st.last === fmt ? fmt : null;
+    let cacheNote = useFmt ? 'used' : pf.why ? `not used: ${pf.why}`
+      : st.bad.has(fmt) ? 'not used: it did not work for this document'
+        : buildFmt ? 'being prepared now; the next compile will use it' : 'will be prepared after the next compile with the same preamble';
     st.last = fmt;
     const latexmk = (withFmt, force = false) => run('latexmk', ['-norc', ENGINES[engine], '-f', ...(force ? ['-g'] : []), '-interaction=nonstopmode', '-file-line-error', '-synctex=1', '-bibtex-cond',
       ...(withFmt ? [`-pdflatex=pdflatex -fmt=${withFmt} %O %S`] : []), m.main], dir);
-    await fsp.rm(pdf, { force: true });
+    // keep the last PDF: when nothing changed, latexmk has nothing to do and the compile takes a moment
+    const mtime = () => fsp.stat(pdf).then((x) => x.mtimeMs, () => 0);
+    const before = await mtime();
+    const produced = async (out) => { const after = await mtime(); return !!after && (after !== before || /All targets .* (are )?up-to-date/i.test(out)); };
     await slot();
     const t0 = Date.now();
     let r;
+    let ok;
     try {
       r = await latexmk(useFmt);
-      if (useFmt && !(await exists(pdf))) { // the cached preamble didn't work for this document: never use it again
+      ok = await produced(r.out);
+      if (useFmt && !ok) { // the cached preamble didn't work for this document: never use it again
         st.bad.add(useFmt);
         await removeFormats(dir, null);
         useFmt = null;
+        cacheNote = 'not used: it did not work for this document';
         r = await latexmk(null, true); // -g: latexmk would otherwise skip a rule that just failed
+        ok = await produced(r.out);
       }
     } finally { release(); }
     const log = await fsp.readFile(path.join(dir, `${base}.log`), 'latin1').catch(() => r.out);
+    // how many times LaTeX ran, and which files made latexmk run it again
+    const runs = (r.out.match(/Run number \d+ of rule '(?:pdf|xe|lua)?latex'/g) || []).length;
+    const bibRuns = (r.out.match(/Run number \d+ of rule '(?:bibtex|biber)/g) || []).length;
+    const rerunBecause = [...new Set([...r.out.matchAll(/Changed files or newly in use\/created:\s*\n((?:[ \t]+\S.*\n)+)/g)].flatMap((x) => x[1].trim().split(/\s*\n\s*/)))]
+      .filter((f) => !/\.(tex|bib|sty|cls|png|jpe?g|pdf|eps|svg)$/i.test(f)).slice(0, 8);
     let build = null;
-    if (await exists(pdf)) {
+    if (ok) {
       build = crypto.randomUUID();
       await fsp.copyFile(pdf, path.join(BUILDS, `${build}.pdf`));
       await fsp.writeFile(path.join(dir, '.last-build'), JSON.stringify({ build, base }));
     }
-    return { status: build ? (/^! |:\d+: /m.test(log) ? 'errors' : 'success') : 'failure', build, log, latexmk: r.out.slice(-4000), ms: Date.now() - t0, cachedPreamble: !!useFmt };
+    return { status: build ? (/^! |:\d+: /m.test(log) ? 'errors' : 'success') : 'failure', build, log, latexmk: r.out.slice(-4000), ms: Date.now() - t0, cachedPreamble: !!useFmt, cacheNote, runs, bibRuns, rerunBecause };
   });
   sendJson(res, 200, result);
   if (buildFmt) withLock(dir, () => buildFormat(dir, m.main, buildFmt)).catch((e) => console.warn('preamble cache', e));

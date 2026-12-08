@@ -1019,6 +1019,16 @@ function mountEditor(F) {
   if (!p.readOnly) p.view.focus();
 }
 
+function compileDetails(t) {
+  const lines = [`Total ${t.total} s: preparing and uploading ${t.upload} s, LaTeX ${t.tex} s, downloading the PDF ${t.pdf} s.`];
+  if (t.runs != null) {
+    lines.push(t.runs === 0 ? 'Nothing changed, so LaTeX did not need to run.'
+      : `LaTeX ran ${t.runs} time${t.runs > 1 ? 's' : ''}${t.bibRuns ? ` and the bibliography tool ${t.bibRuns} time${t.bibRuns > 1 ? 's' : ''}` : ''}.`);
+    if (t.runs > 1 && t.rerunBecause.length) lines.push(`It ran again because these changed: ${t.rerunBecause.join(', ')}.${t.runs >= 4 ? ' If this happens on every compile, a package writes something new each time (e.g. the time); see the Logs tab.' : ''}`);
+  }
+  if (t.cacheNote) lines.push(`Preamble cache: ${t.cacheNote}.`);
+  return lines.join('\n');
+}
 function updateStatus() {
   if (!P) return;
   const bits = [];
@@ -1038,10 +1048,8 @@ function updateStatus() {
   if (useLocal() || compilerUrl()) {
     const t = P.lastTiming;
     const where = useLocal() ? 'this computer' : 'own server';
-    bits.push(`<span class="muted">compiler: <button class="link" id="compiler-switch" title="${useLocal() ? 'Compiling on this computer. Click to compile on the server instead.' : 'Click to compile on this computer instead (faster, needs the local compiler running)'}">${where}</button>${t ? ` · <span title="${esc(`Total ${t.total} s: preparing and uploading ${t.upload} s, LaTeX ${t.tex} s, downloading the PDF ${t.pdf} s.${t.cached ? ' The preamble (packages) was loaded from the cache.' : ' Tip: the server caches the preamble (\\usepackage lines) after it stays the same for two compiles, which makes later compiles faster.'}`)}">last compile ${t.total} s${t.cached ? ' ⚡' : ''}${useLocal() && !t.local ? ' (on the server: this computer\'s compiler was not running)' : ''}</span>` : ''}</span>`);
+    bits.push(`<span class="muted">compiler: <button class="link" id="compiler-switch" title="${useLocal() ? 'Compiling on this computer. Click to compile on the server instead.' : 'Click to compile on this computer instead (faster, needs the local compiler running)'}">${where}</button>${t ? ` · <span class="${t.runs >= 3 ? 'warn-runs' : ''}" title="${esc(compileDetails(t))}">last compile ${t.total} s${t.cached ? ' ⚡' : ''}${t.runs === 0 ? ' (no changes)' : t.runs >= 3 ? ` · LaTeX ran ${t.runs}×` : ''}${useLocal() && !t.local ? ' (on the server: this computer\'s compiler was not running)' : ''}</span>` : ''}</span>`);
   }
-  else if (P.compileMode === 'form') bits.push('<span class="muted">compiler: texlive.net (basic mode)</span>');
-  else bits.push('<span class="muted">compiler: texlive.net</span>');
   $('#sync-to-pdf').classList.toggle('hidden', !(useLocal() || compilerUrl()) || !P.view);
   $('#statusbar').innerHTML = bits.join(' · ');
 }
@@ -1765,7 +1773,8 @@ async function compileVia(base, mode) {
   }
   const sec = (ms) => (Math.max(0, ms) / 1000).toFixed(1);
   const tex = result.ms || 0;
-  P.lastTiming = { total: sec(tPdf - t0), tex: sec(tex), upload: sec(tDone - t0 - tex), pdf: sec(tPdf - tDone), cached: !!result.cachedPreamble, local: base === localUrl() };
+  P.lastTiming = { total: sec(tPdf - t0), tex: sec(tex), upload: sec(tDone - t0 - tex), pdf: sec(tPdf - tDone), cached: !!result.cachedPreamble, local: base === localUrl(),
+    runs: result.runs, bibRuns: result.bibRuns || 0, rerunBecause: result.rerunBecause || [], cacheNote: result.cacheNote };
   updateStatus();
   if (mode === 'log') showPdfTab('log');
 }

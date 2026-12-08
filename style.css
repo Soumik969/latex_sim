@@ -382,3 +382,5 @@ kbd { background: var(--hover); border: 1px solid var(--border); border-radius: 
 .local-help ol { padding-left: 18px; margin: 6px 0; display: flex; flex-direction: column; gap: 4px; }
 .local-help p { margin: 4px 0; }
 #compiler-switch { font-size: inherit; padding: 0; }
+.warn-runs { color: #b26a00; }
+body.dark .warn-runs { color: #f0b44c; }

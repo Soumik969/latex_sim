@@ -73,6 +73,8 @@ Anyone can run this compiler on their own laptop and turn on **☰ Menu → Comp
 4. In the `server` folder, double-click **`start-local.cmd`** (Windows) or **`start-local.command`** (Mac; right-click → Open the first time), or run `./start-local.sh` / `npm install && npm run local`. Keep the window open.
 5. In the website, ☰ Menu → tick **Compile on this computer**. If the browser asks whether the site may use apps on this device, choose **Allow**. The status bar then says *compiler: this computer*; click it to switch back and forth.
 
+**Why is a compile slow?** Hover over *last compile … s* in the status bar. It shows how long each part took, how many times LaTeX ran and why (for example `main.aux` kept changing), and whether the cached preamble was used and, if not, why. Compiling again without changes doesn't run LaTeX at all. XeLaTeX and LuaLaTeX never use the preamble cache, so pdfLaTeX is usually fastest.
+
 Local mode (`--local`) listens only on `127.0.0.1:4790`, accepts requests only from the TeXTogether website, still checks the user's sign-in and project membership, sends no email, and keeps its files in `~/.textogether-compiler`. Set `PORT`, `FIREBASE_PROJECT_ID`, `ALLOWED_ORIGINS` or `DATA_DIR` to change the defaults; in the website, `localStorage['tt-local-url']` changes the address it looks for.
 
 ## Invitation emails (optional)
