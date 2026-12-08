@@ -110,6 +110,58 @@ async function withLock(key, fn) {
   try { return await fn(); } finally { done(); if (locks.get(key) === p) locks.delete(key); }
 }
 
+// ---------- Cached preamble (pdfLaTeX) ----------
+// Loading packages is often most of a compile. Once a project's preamble (everything before
+// \begin{document}) has stayed the same for two compiles, it is "dumped" into a format file with
+// mylatexformat, and later compiles start from it instead of loading every package again.
+// Preambles that open files or need shell-escape are never cached; any failure falls back to a normal compile.
+const FMT_OFF = env.PREAMBLE_CACHE === '0';
+const FMT_RISKY = /\\(?:makeindex|makeglossaries|makenoidxglossaries|makenomenclature|newwrite|openout|immediate|endofdump|externaldocument|tikzexternalize|DTLloaddb|DTLloadrawdb|includeonly|pdfximage|special)\b|\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{[^}]*\b(?:biblatex|minted|svg|imakeidx|glossaries|glossaries-extra|nomencl|pythontex|shellesc|bashful|epstopdf|auto-pst-pdf|pstool|subfiles|standalone|xr|xr-hyper|datatool|todonotes|fontspec|polyglossia|luacode|tikzscale|catchfile|currfile|docmute|filecontents)\b/;
+const fmtState = new Map(); // project folder -> { last: name of the preamble seen last time, bad: Set }
+let texliveId = null;
+async function texlive() {
+  if (texliveId == null) {
+    const r = await run('kpsewhich', ['-engine=pdftex', 'pdflatex.fmt'], os.tmpdir(), 15000);
+    const f = r.out.trim().split('\n')[0];
+    const st = f ? await fsp.stat(f).catch(() => null) : null;
+    texliveId = st ? `${f}:${st.size}:${st.mtimeMs}` : '';
+  }
+  return texliveId;
+}
+async function preambleFormat(dir, m, files, engine) {
+  if (FMT_OFF || engine !== 'pdflatex' || m.main.includes('/')) return null;
+  const text = await fsp.readFile(path.join(dir, m.main), 'utf8').catch(() => '');
+  if (text.startsWith('%&')) return null;
+  const code = text.replace(/(^|[^\\])%.*$/gm, '$1');
+  const b = code.search(/\\begin\s*\{document\}/);
+  if (b < 0) return null;
+  const pre = code.slice(0, b);
+  if (!/\\documentclass/.test(pre) || FMT_RISKY.test(pre)) return null;
+  const id = await texlive();
+  if (!id) return null;
+  const h = crypto.createHash('sha256').update(id).update('\0').update(pre);
+  // local files the preamble may read: anything it names, and all local packages and classes
+  for (const f of files) {
+    if (f.path === m.main) continue;
+    const bare = f.path.replace(/\.[^./]+$/, '');
+    if (/\.(sty|cls|def|cfg|clo|fd|ldf|dtx|ins)$/i.test(f.path) || pre.includes(f.path) || pre.includes(bare)) h.update(`\0${f.path}:${f.hash}`);
+  }
+  return `ttpre-${h.digest('hex').slice(0, 20)}`;
+}
+async function removeFormats(dir, keep) {
+  for (const e of await fsp.readdir(dir).catch(() => [])) if (/^ttpre-[0-9a-f]+\.(fmt|log|fls)$/.test(e) && !e.startsWith(`${keep}.`)) await fsp.rm(path.join(dir, e), { force: true });
+}
+async function buildFormat(dir, main, name) {
+  await removeFormats(dir, name);
+  await slot();
+  try {
+    await run('pdftex', ['-ini', '-interaction=nonstopmode', '-halt-on-error', `-jobname=${name}`, '&pdflatex', 'mylatexformat.ltx', main], dir, 120000);
+  } finally { release(); }
+  const ok = await exists(path.join(dir, `${name}.fmt`));
+  if (!ok) (fmtState.get(dir) || fmtState.set(dir, { bad: new Set() }).get(dir)).bad.add(name);
+  return ok;
+}
+
 function run(cmd, args, cwd, timeout = TIMEOUT) {
   return new Promise((resolve) => {
     const child = spawn(cmd, args, {
@@ -218,6 +270,7 @@ async function handleCompile(req, res) {
   if (missing.length) return sendJson(res, 409, { missing });
 
   const dir = workdirFor(user.uid, m.projectId);
+  let buildFmt = null;
   const result = await withLock(dir, async () => {
     await fsp.mkdir(dir, { recursive: true });
     // sync sources: write changed files, remove sources that were deleted from the project
@@ -235,29 +288,46 @@ async function handleCompile(req, res) {
     for (const p of Object.keys(prev)) if (!now[p]) await fsp.rm(path.join(dir, p), { force: true });
     await fsp.writeFile(manPath, JSON.stringify(now));
     if (m.clean) {
+      await removeFormats(dir, null);
       for (const e of await fsp.readdir(dir, { recursive: true })) {
         if (/\.(aux|bbl|blg|fdb_latexmk|fls|log|out|toc|lof|lot|synctex\.gz|bcf|run\.xml|nav|snm|idx|ind|ilg|xdv)$/.test(e) && !now[e]) await fsp.rm(path.join(dir, e), { force: true });
       }
     }
     const base = m.main.replace(/\.tex$/, '');
-    await fsp.rm(path.join(dir, `${base}.pdf`), { force: true });
+    const pdf = path.join(dir, `${base}.pdf`);
+    // cached preamble: use it if it is ready; build it after this compile once the preamble has stayed the same twice
+    const fmt = await preambleFormat(dir, m, files, engine).catch(() => null);
+    const st = fmtState.get(dir) || { bad: new Set() };
+    fmtState.set(dir, st);
+    let useFmt = fmt && !st.bad.has(fmt) && await exists(path.join(dir, `${fmt}.fmt`)) ? fmt : null;
+    buildFmt = fmt && !useFmt && !st.bad.has(fmt) && st.last === fmt ? fmt : null;
+    st.last = fmt;
+    const latexmk = (withFmt, force = false) => run('latexmk', ['-norc', ENGINES[engine], '-f', ...(force ? ['-g'] : []), '-interaction=nonstopmode', '-file-line-error', '-synctex=1', '-bibtex-cond',
+      ...(withFmt ? [`-pdflatex=pdflatex -fmt=${withFmt} %O %S`] : []), m.main], dir);
+    await fsp.rm(pdf, { force: true });
     await slot();
     const t0 = Date.now();
     let r;
     try {
-      r = await run('latexmk', ['-norc', ENGINES[engine], '-f', '-interaction=nonstopmode', '-file-line-error', '-synctex=1', '-bibtex-cond', m.main], dir);
+      r = await latexmk(useFmt);
+      if (useFmt && !(await exists(pdf))) { // the cached preamble didn't work for this document: never use it again
+        st.bad.add(useFmt);
+        await removeFormats(dir, null);
+        useFmt = null;
+        r = await latexmk(null, true); // -g: latexmk would otherwise skip a rule that just failed
+      }
     } finally { release(); }
     const log = await fsp.readFile(path.join(dir, `${base}.log`), 'latin1').catch(() => r.out);
-    const pdf = path.join(dir, `${base}.pdf`);
     let build = null;
     if (await exists(pdf)) {
       build = crypto.randomUUID();
       await fsp.copyFile(pdf, path.join(BUILDS, `${build}.pdf`));
       await fsp.writeFile(path.join(dir, '.last-build'), JSON.stringify({ build, base }));
     }
-    return { status: build ? (/^! |:\d+: /m.test(log) ? 'errors' : 'success') : 'failure', build, log, latexmk: r.out.slice(-4000), ms: Date.now() - t0 };
+    return { status: build ? (/^! |:\d+: /m.test(log) ? 'errors' : 'success') : 'failure', build, log, latexmk: r.out.slice(-4000), ms: Date.now() - t0, cachedPreamble: !!useFmt };
   });
   sendJson(res, 200, result);
+  if (buildFmt) withLock(dir, () => buildFormat(dir, m.main, buildFmt)).catch((e) => console.warn('preamble cache', e));
 }
 
 async function handleBuild(req, res, id) {

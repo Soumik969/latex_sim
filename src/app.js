@@ -1035,7 +1035,10 @@ function updateStatus() {
     return P.files.get(P.meta?.mainFile);
   })() : null;
   if (target) bits.push(`<span class="muted" title="The open file is compiled when it has its own \\documentclass; otherwise the main file is.">compiles: ${esc(target.name)}</span>`);
-  if (compilerUrl()) bits.push('<span class="muted">compiler: own server</span>');
+  if (compilerUrl()) {
+    const t = P.lastTiming;
+    bits.push(`<span class="muted">compiler: own server${t ? ` · <span title="${esc(`Total ${t.total} s: preparing and uploading ${t.upload} s, LaTeX ${t.tex} s, downloading the PDF ${t.pdf} s.${t.cached ? ' The preamble (packages) was loaded from the cache.' : ' Tip: the server caches the preamble (\\usepackage lines) after it stays the same for two compiles, which makes later compiles faster.'}`)}">last compile ${t.total} s${t.cached ? ' ⚡' : ''}</span>` : ''}</span>`);
+  }
   else if (P.compileMode === 'form') bits.push('<span class="muted">compiler: texlive.net (basic mode)</span>');
   else bits.push('<span class="muted">compiler: texlive.net</span>');
   $('#sync-to-pdf').classList.toggle('hidden', !compilerUrl() || !P.view);
@@ -1693,6 +1696,7 @@ async function serverFetch(pathname, opts = {}) {
   return res;
 }
 async function compileOnServer(mode) {
+  const t0 = performance.now();
   const files = [...P.files.values()].filter((F) => !F.folder);
   const main = compileTarget();
   if (!main || main.binary) throw new Error('Choose a main .tex file in ☰ Menu');
@@ -1725,14 +1729,20 @@ async function compileOnServer(mode) {
   if (!result) throw new Error('Compile server could not get all files');
   P.compileMode = 'server';
   P.lastBuild = result.build;
-  updateStatus();
+  const tDone = performance.now();
   setLog(result.log, result.status === 'failure');
+  let tPdf = tDone;
   if (result.build) {
     const pdf = await (await fetch(`${compilerUrl()}/build/${result.build}.pdf`)).blob();
+    tPdf = performance.now();
     if (mode === 'download') downloadBlob(pdf, `${safeName(P.meta.name)}.pdf`);
     else if (mode !== 'log') await showPdf(pdf);
     if (result.status === 'errors' && mode !== 'log') toast('Compiled with errors. See the Logs tab.', 4000);
   }
+  const sec = (ms) => (Math.max(0, ms) / 1000).toFixed(1);
+  const tex = result.ms || 0;
+  P.lastTiming = { total: sec(tPdf - t0), tex: sec(tex), upload: sec(tDone - t0 - tex), pdf: sec(tPdf - tDone), cached: !!result.cachedPreamble };
+  updateStatus();
   if (mode === 'log') showPdfTab('log');
 }
 

@@ -4,6 +4,7 @@ Your own LaTeX compiler for the site. It removes the 1 MB limit of the free publ
 
 - **Big projects:** files up to 50 MB each (configurable), with no limit on project size.
 - **Faster recompiles:** files are cached by content, so only changed files are uploaded. Each project keeps its build files (aux, bbl), and `latexmk` reruns only what is needed.
+- **Cached preamble (pdfLaTeX):** once a project's preamble (everything before `\begin{document}`) has stayed the same for two compiles, the server saves the loaded packages to a format file in the background (with `mylatexformat`). Later compiles skip loading the packages, often 2–3× faster. It is rebuilt automatically when the preamble, a file it reads (e.g. `\input{macros}`), a local `.sty`/`.cls` or TeX Live changes. Preambles that open extra files or need shell-escape (`\makeindex`, glossaries, biblatex, minted, …) are not cached, and if a cached preamble ever fails the server compiles normally and doesn't use it again. The status bar shows ⚡ when it was used; turn it off with `PREAMBLE_CACHE=0`.
 - **SyncTeX:** "Show in PDF →" jumps from your cursor to the PDF, and double-clicking the PDF jumps to the source.
 - **Full TeX Live:** every package and font, BibTeX/Biber, makeindex, glossaries, and `.eps` via epstopdf.
 - **Security:** only signed-in, email-verified users of your Firebase project can compile, and only projects they are members of (checked against Firestore with their own login). TeX cannot read or write outside the project folder, there's no unrestricted shell-escape, and runs time out after 3 minutes.
@@ -60,6 +61,8 @@ sudo DOMAIN=140-238-1-2.sslip.io docker compose up -d --build
 
 The same `docker compose` command works on any Linux machine with a public IP, such as a university server.
 
+**Speed:** the free AMD shape (VM.Standard.E2.1.Micro) has only **1/8 of a CPU** sustained and 1 GB RAM, so compiles are several times slower than on a laptop. The free **A1.Flex** (ARM, up to 4 CPUs and 24 GB) is far faster. It is often "out of capacity": try again at another time of day, or in another availability domain. Upgrading the account to *Pay As You Go* usually gives access to A1 capacity, and Always Free resources stay free (set a budget alert to be safe). To move to a new VM: set it up as above, then change `COMPILER_URL` in `firebase-config.js` to the new address, push, and copy `server/.env` (email settings) across.
+
 ## Invitation emails (optional)
 When someone clicks **Share → Add & invite**, the server can email the invitation directly, with an **Open project** button.
 It only emails people who were just added to that project, so it can't be used to send mail to anyone else.
@@ -97,6 +100,7 @@ The same email setup also sends **@mention** emails (to members mentioned in a c
 | `COMPILE_TIMEOUT_S` | `180` | Stop runaway compiles |
 | `MAX_PARALLEL` | number of CPUs | Compiles running at the same time |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | (off) | Send invitation and mention emails (see above) |
+| `PREAMBLE_CACHE` | on | `0` turns off the cached preamble |
 | `SITE_URL` | `https://soumik969.github.io/latex_sim/` | Link used in emails |
 | `MAIL_FROM` | `SMTP_USER` | Sender address shown in emails |
 
