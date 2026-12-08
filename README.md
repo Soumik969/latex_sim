@@ -3,42 +3,44 @@
 A free, collaborative LaTeX editor for your team, hosted on **GitHub Pages**: https://soumik969.github.io/latex_sim/
 
 **Writing**
-- ✍️ Real-time editing together: everyone's changes merge live, with colored cursors and an "online" indicator.
-- 📁 Projects with **folders**, text files (`.tex`, `.bib`, `.sty`, `.cls`, …) and **images** (`.png`, `.jpg`, `.svg`, `.gif`, `.webp`, `.pdf`). Drag & drop files or whole folders.
-- 🧩 **Templates**: Article, Thesis/Report, IEEE conference, Beamer presentation, CV, Letter, Blank.
-- 🗜️ **Upload a .zip** as a new project, and **download** any project as `.zip`.
-- 📑 **Tabs** for open files, and a clickable **outline** of chapters and sections (across `\input`/`\include` files).
-- 🪟 **VS Code-style layout**: drag the dividers to resize the file tree, outline, editor, side panel and PDF; hide the file tree (`Ctrl+B`) or the PDF (`Ctrl+Alt+B`); collapse *Files* to see only the outline. Your layout is remembered.
-- 🔎 **Quick open** (`Ctrl+P`): jump to a file by typing part of its name; `>` for commands, `@` (or `Ctrl+Shift+O`) for sections, `:` (or `Ctrl+G`) for a line.
-- 📂 **Folding**: fold sections and `\begin…\end` environments from the gutter, or fold everything from `Ctrl+P` → `>fold`.
-- ⌨️ **Autocomplete**: `\cite{` suggests keys from your `.bib` files, `\ref{` suggests labels, `\begin{` inserts whole environments (figure, table, align, …), plus about 150 commands, your own `\newcommand`s, file names and images.
-- 🖼️ **Paste or drop an image** straight into the editor: it's uploaded to `figures/` and a figure block is inserted.
-- ✅ **Save status** at the top ("Saved", "Saving…", "Offline: changes are kept on this device").
-- 🔤 Spell check, **grammar check** (LanguageTool), word count, dark mode, font size, **Vim** keybindings, find & replace.
-- 📱 Works on **phones**: one pane at a time (Files · Editor · PDF).
+- Real-time editing together: everyone's changes merge live, with colored cursors and an "online" indicator.
+- Projects with **folders**, text files (`.tex`, `.bib`, `.sty`, `.cls`, …) and **images** (`.png`, `.jpg`, `.svg`, `.gif`, `.webp`, `.pdf`). Drag & drop files or whole folders.
+- **Templates**: Article, Thesis/Report, IEEE conference, Beamer presentation, CV, Letter, Blank.
+- **Upload a .zip** as a new project, and **download** any project as `.zip`.
+- **Tabs** for open files, and a clickable **outline** of chapters and sections (across `\input`/`\include` files).
+- **VS Code-style layout**: drag the dividers to resize the file tree, outline, editor, side panel and PDF; hide the file tree (`Ctrl+B`) or the PDF (`Ctrl+Alt+B`); collapse *Files* to see only the outline. Your layout is remembered.
+- **Quick open** (`Ctrl+P`): jump to a file by typing part of its name; `>` for commands, `@` (or `Ctrl+Shift+O`) for sections, `:` (or `Ctrl+G`) for a line.
+- **Folding**: fold sections and `\begin…\end` environments from the gutter, or fold everything from `Ctrl+P` → `>fold`.
+- **Autocomplete**: `\cite{` suggests keys from your `.bib` files, `\ref{` suggests labels, `\begin{` inserts whole environments (figure, table, align, …), plus about 150 commands, your own `\newcommand`s, file names and images.
+- **Paste or drop an image** straight into the editor: it's uploaded to `figures/` and a figure block is inserted.
+- **Save status** at the top ("Saved", "Saving…", "Offline: changes are kept on this device").
+- Spell check, **grammar check** (LanguageTool), word count, dark mode, font size, **Vim** keybindings, find & replace.
+- Works on **phones**: one pane at a time (Files · Editor · PDF).
 
 **Compiling**
-- 📄 Full TeX Live: pdfLaTeX, XeLaTeX or LuaLaTeX, with BibTeX/Biber run automatically.
-- 🧭 Built-in PDF viewer with zoom that keeps your place when you recompile.
-- ⛔ **Readable errors and warnings** with file and line number. Click one to jump to it.
+- Full TeX Live: pdfLaTeX, XeLaTeX or LuaLaTeX, with BibTeX/Biber run automatically.
+- Built-in PDF viewer with zoom that keeps your place when you recompile.
+- **Readable errors and warnings** with file and line number. Click one to jump to it.
+- **Compile details**: click the compile time in the status bar to see where the time went (upload, LaTeX, PDF), how often LaTeX ran and why, and tips when something is slow.
+- **Fast preview** (with your own compile server or the compiler on your laptop): pictures are drawn as boxes while you edit, so documents with many pictures compile several times faster. Switch it off for the final PDF.
 
 **Reviewing**
-- 💬 **Comments** on selected text, with replies and resolve.
-- ✍️ **Track changes**: when switched on, edits become suggestions that others **accept or reject**.
-- 🕘 **History**: automatic versions every 10 minutes while editing, plus named versions. Compare with the current file and restore.
-- 🗨️ **Chat** per project.
-- 🔔 **@mentions**: type `@` in a comment to mention someone; they get an email (and comment authors get an email when someone replies), when the compile server has email set up.
+- **Comments** on selected text, with replies and resolve.
+- **Track changes**: when switched on, edits become suggestions that others **accept or reject**.
+- **History**: automatic versions every 10 minutes while editing, plus named versions. Compare with the current file and restore.
+- **Chat** per project.
+- **@mentions**: type `@` in a comment to mention someone; they get an email (and comment authors get an email when someone replies), when the compile server has email set up.
 
 **People**
-- 📧 Invite unlimited collaborators by **any email** (Gmail, university, …), as **editors**, **commenters** (read and comment) or **read-only viewers**. Invitations are emailed automatically when the compile server has email set up; otherwise the site gives you a ready-made Gmail draft.
-- 🔐 Sign in with **Google** or **email + password** (with verification and password reset). Only invited people can open a project.
-- 🏫 **Team access**: limit who can create projects to your domains (e.g. `iitb.ac.in`) or a list of emails.
+- Invite unlimited collaborators by **any email** (Gmail, university, …), as **editors**, **commenters** (read and comment) or **read-only viewers**. Invitations are emailed automatically when the compile server has email set up; otherwise the site gives you a ready-made Gmail draft.
+- Sign in with **Google** or **email + password** (with verification and password reset). Only invited people can open a project.
+- **Team access**: limit who can create projects to your domains (e.g. `iitb.ac.in`) or a list of emails.
 
 **Backups**
-- 💾 **Back up all projects** as one `.zip` from the dashboard.
-- 🐙 **GitHub sync**: push a project to a GitHub repository (one commit per push) and pull changes back.
+- **Back up all projects** as one `.zip` from the dashboard.
+- **GitHub sync**: push a project to a GitHub repository (one commit per push) and pull changes back.
 
-💸 $0: GitHub Pages hosts the site, Firebase (Authentication + Firestore, free Spark plan) handles logins and data, and [texlive.net](https://texlive.net) compiles.
+Cost: $0. GitHub Pages hosts the site, Firebase (Authentication + Firestore, free Spark plan) handles logins and data, and [texlive.net](https://texlive.net) compiles.
 
 ## Setup (Firebase project `my-latex969`)
 
@@ -64,26 +66,26 @@ Site: `https://soumik969.github.io/latex_sim/`
 
 ## Using it
 - **New project:** choose a template, or click **Upload .zip** to import an existing project.
-- **Compile:** ▶ Compile or `Ctrl/Cmd + S`. Turn on auto-compile in **☰ Menu**. If there are errors, the **Logs** tab opens; click an error to jump to that line.
-- **Files:** use the buttons at the top of the file list (＋ new file, 📁 new folder, ⤒ upload) or drag & drop. Hover a file to rename/move it (type `folder/name.tex`), delete it, or make it the main (★) file.
+- **Compile:** **Compile** or `Ctrl/Cmd + S`. Turn on auto-compile in **Settings** (the sliders button at the top right). If there are errors, the **Logs** tab opens; click an error to jump to that line.
+- **Files:** use the buttons at the top of the file list (new file, new folder, upload) or drag & drop. Hover a file to rename/move it (type `folder/name.tex`), delete it, or make it the main file (marked with a star).
 - **Images:** upload them, then use `\includegraphics[width=\linewidth]{figures/plot.png}`.
-- **Comments:** select text → 💬 Comments → write → *Comment on selection*.
-- **Track changes:** ✍️ Review → switch on *Track changes*. Everyone's edits become suggestions; accept or reject each one, or all at once.
-- **History:** 🕘 History → click a version to see what changed, then *Restore* it.
-- **Share:** 👥 Share → enter emails → choose *Can edit*, *Can comment* or *Can view* → **Add & invite** → **Send with Gmail**. Any editor can invite people. Only the owner can change roles, remove people or delete the project.
-- **☰ Menu:** main file, compiler, theme, font size, keybindings, spell check, word count, grammar check, download PDF or `.zip`, GitHub sync.
-- **Layout:** drag any divider; drag a pane almost shut to hide it and drag it back to show it; double-click a divider to reset it. The ◧ and ◨ buttons at the top hide or show the file tree and the PDF. Click **Files** or **Outline** to collapse that section. On a Mac, use ⌘ instead of Ctrl.
-- **Which file compiles:** the open file if it is a complete document (has `\documentclass`), otherwise the main (★) file. The status bar shows which one.
+- **Comments:** select text → **Comments** → write → *Comment on selection*.
+- **Track changes:** **Review** → switch on *Track changes*. Everyone's edits become suggestions; accept or reject each one, or all at once.
+- **History:** **History** → click a version to see what changed, then *Restore* it.
+- **Share:** **Share** → enter emails → choose *Can edit*, *Can comment* or *Can view* → **Add & invite** → **Send with Gmail**. Any editor can invite people. Only the owner can change roles, remove people or delete the project.
+- **Settings:** main file, compiler, auto-compile, Fast preview, where to compile, theme, font size, keybindings, spell check, word count, grammar check, download PDF or source `.zip`, GitHub backup, keyboard shortcuts.
+- **Layout:** drag any divider; drag a pane almost shut to hide it and drag it back to show it; double-click a divider to reset it. The two panel buttons at the top (left of the title and far right) hide or show the file tree and the PDF. Click **Files** or **Outline** to collapse that section. On a Mac, use ⌘ instead of Ctrl.
+- **Which file compiles:** the open file if it is a complete document (has `\documentclass`), otherwise the main file (marked with a star). The status bar shows which one.
 - **Team access** (dashboard → **Team access**): the first person to open it becomes its admin. Turn off "Anyone can create projects", then list allowed domains and emails. People who aren't allowed can still open projects they're invited to. **Set this up right after deploying**, before anyone else claims it.
-- **GitHub sync** (☰ Menu → GitHub backup): create a repository on GitHub, then a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with access to only that repository and **Contents: Read and write**. Paste the repository and token, then **Push**. The token is kept only in your browser. Push makes the branch match the project (files you deleted in the project are deleted on GitHub); Pull replaces files that exist in both with the GitHub version and keeps the rest (old versions stay in History).
-- **Grammar check** (☰ Menu → Check grammar): checks the open file with the free [LanguageTool](https://languagetool.org) service. Math, citations and commands are hidden first; the text is sent to languagetool.org, so don't use it on confidential work. Click an underline to see suggestions.
+- **GitHub sync** (Settings → GitHub backup): create a repository on GitHub, then a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with access to only that repository and **Contents: Read and write**. Paste the repository and token, then **Push**. The token is kept only in your browser. Push makes the branch match the project (files you deleted in the project are deleted on GitHub); Pull replaces files that exist in both with the GitHub version and keeps the rest (old versions stay in History).
+- **Grammar check** (Settings → Check grammar): checks the open file with the free [LanguageTool](https://languagetool.org) service. Math, citations and commands are hidden first; the text is sent to languagetool.org, so don't use it on confidential work. Click an underline to see suggestions.
 - **Mentions:** type `@` in a comment or reply and pick a person.
 
 ## Heavy projects: your own compile server
 The free public compiler accepts about **1 MB per compile**. For big theses, many images or large PDF figures, run your own compile server ([`server/`](server/README.md)). It has no practical size limit, recompiles faster (only changed files are uploaded), and adds **SyncTeX** (Show in PDF → / double-click the PDF to jump to the source).
 Deploy it on Google Cloud Run in your Firebase project (about $0.50/month) or free on an Oracle Cloud VM. Then set `window.COMPILER_URL` in `firebase-config.js`.
 
-**Compile on your own laptop:** turn on *☰ Menu → Compile on this computer* and run the same compiler locally (double-click `server/start-local.cmd` on Windows or `start-local.command` on a Mac; see [server/README.md](server/README.md#compile-on-your-own-computer-fastest)). Only compiling moves to your computer; everything else stays online, and if it isn't running, compiles go to the server as usual.
+**Compile on your own laptop:** turn on *Settings → Compile on this computer* and run the same compiler locally (double-click `server/start-local.cmd` on Windows or `start-local.command` on a Mac; see [server/README.md](server/README.md#compile-on-your-own-computer-fastest)). Only compiling moves to your computer; everything else stays online, and if it isn't running, compiles go to the server as usual.
 
 Large files are stored in pieces in Firestore, so uploads of up to **50 MB per file** work with either compiler.
 

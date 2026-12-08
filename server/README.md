@@ -4,14 +4,15 @@ Your own LaTeX compiler for the site. It removes the 1 MB limit of the free publ
 
 - **Big projects:** files up to 50 MB each (configurable), with no limit on project size.
 - **Faster recompiles:** files are cached by content, so only changed files are uploaded. Each project keeps its build files (aux, bbl), and `latexmk` reruns only what is needed.
-- **Cached preamble (pdfLaTeX):** once a project's preamble (everything before `\begin{document}`) has stayed the same for two compiles, the server saves the loaded packages to a format file in the background (with `mylatexformat`). Later compiles skip loading the packages, often 2–3× faster. It is rebuilt automatically when the preamble, a file it reads (e.g. `\input{macros}`), a local `.sty`/`.cls` or TeX Live changes. Preambles that open extra files or need shell-escape (`\makeindex`, glossaries, biblatex, minted, …) are not cached, and if a cached preamble ever fails the server compiles normally and doesn't use it again. The status bar shows ⚡ when it was used; turn it off with `PREAMBLE_CACHE=0`.
+- **Cached preamble (pdfLaTeX):** once a project's preamble (everything before `\begin{document}`) has stayed the same for two compiles, the server saves the loaded packages to a format file in the background (with `mylatexformat`). Later compiles skip loading the packages, often 2–3× faster. It is rebuilt automatically when the preamble, a file it reads (e.g. `\input{macros}`), a local `.sty`/`.cls` or TeX Live changes. Preambles that open extra files or need shell-escape (`\makeindex`, glossaries, biblatex, minted, …) are not cached, and if a cached preamble ever fails the server compiles normally and doesn't use it again. The compile details (click the compile time in the status bar) say whether it was used; turn it off with `PREAMBLE_CACHE=0`.
 - **Faster images (pdfLaTeX):** PNGs with transparency, a colour palette or interlacing (screenshots and pasted images usually are) cost pdfLaTeX about half a second each on every run, because it has to re-encode them. The server converts each such image once, in the background, into a one-page PDF holding exactly the picture pdfLaTeX would make, and later compiles use that. The pictures in the PDF are identical; a document with 30 screenshots compiles many seconds faster. Documents that change pdfTeX's image settings (`\pdfimageresolution`, gamma) or attach files are left alone. Turn it off with `IMAGE_CACHE=0`.
+- **Fast preview:** the *Fast preview* button above the PDF (also in Settings) draws every picture as a box of the right size while you edit, like graphicx's `draft` option. LaTeX then doesn't read the pictures at all, so documents with many or large pictures compile much faster. The server switches it on only in its own copy of the main file, right after `\begin{document}` on the same line, so your files, line numbers, the cached preamble and SyncTeX are unaffected. Switch it off for the final PDF. An older server ignores the setting, and the website then says the server needs updating.
 - **SyncTeX:** "Show in PDF →" jumps from your cursor to the PDF, and double-clicking the PDF jumps to the source.
 - **Full TeX Live:** every package and font, BibTeX/Biber, makeindex, glossaries, and `.eps` via epstopdf.
 - **Security:** only signed-in, email-verified users of your Firebase project can compile, and only projects they are members of (checked against Firestore with their own login). TeX cannot read or write outside the project folder, there's no unrestricted shell-escape, and runs time out after 3 minutes.
 
 After deploying, put the server address in `firebase-config.js` (`window.COMPILER_URL = "https://…"`) and push.
-Anyone can also try a server first via **☰ Menu → Compile server** (saved only in their browser).
+Anyone can also try a server first via **Settings → Compile server** (saved only in their browser).
 
 ---
 
@@ -66,15 +67,17 @@ The same `docker compose` command works on any Linux machine with a public IP, s
 
 ## Compile on your own computer (fastest)
 
-Anyone can run this compiler on their own laptop and turn on **☰ Menu → Compile on this computer** in the website. Only compiling moves to the laptop: editing, comments, sharing and emails stay online, and other people are not affected. If the laptop's compiler isn't running, compiles go to the normal server automatically.
+Anyone can run this compiler on their own laptop and turn on **Settings → Compile on this computer** in the website. Only compiling moves to the laptop: editing, comments, sharing and emails stay online, and other people are not affected. If the laptop's compiler isn't running, compiles go to the normal server automatically.
 
 1. Install LaTeX: TeX Live (Windows/Linux), MacTeX (Mac), or MiKTeX plus [Strawberry Perl](https://strawberryperl.com/) (latexmk needs Perl). Skip if LaTeX already works on the laptop.
 2. Install [Node.js](https://nodejs.org/) (LTS).
 3. [Download this repository](https://github.com/Soumik969/latex_sim/archive/refs/heads/main.zip) and unzip it (or `git clone`).
 4. In the `server` folder, double-click **`start-local.cmd`** (Windows) or **`start-local.command`** (Mac; right-click → Open the first time), or run `./start-local.sh` / `npm install && npm run local`. Keep the window open.
-5. In the website, ☰ Menu → tick **Compile on this computer**. If the browser asks whether the site may use apps on this device, choose **Allow**. The status bar then says *compiler: this computer*; click it to switch back and forth.
+5. In the website, open **Settings** (the sliders button at the top right) and switch on **Compile on this computer**. If the browser asks whether the site may use apps on this device, choose **Allow**. The status bar then shows *This computer*; click it to switch back and forth.
 
-**Why is a compile slow?** Hover over *last compile … s* in the status bar. It shows how long each part took (each LaTeX run separately), how many times LaTeX ran and why (for example `main.aux` kept changing), the PDF's size, whether slow images were sped up, and whether the cached preamble was used and, if not, why. Compiling again without changes doesn't run LaTeX at all. XeLaTeX and LuaLaTeX never use the preamble cache, so pdfLaTeX is usually fastest.
+**Updating:** download the zip again (step 3), close the old compiler window, and start `start-local` from the new `server` folder.
+
+**Why is a compile slow?** Click the compile time in the status bar (for example *Compiled in 4.1 s*). It shows how long each part took (each LaTeX run separately), how many times LaTeX ran and why (for example `main.aux` kept changing), the PDF's size, whether slow images were sped up, and whether the cached preamble was used and, if not, why. Compiling again without changes doesn't run LaTeX at all. XeLaTeX and LuaLaTeX never use the preamble cache, so pdfLaTeX is usually fastest. With many pictures, turn on *Fast preview* while writing.
 
 Local mode (`--local`) listens only on `127.0.0.1:4790`, accepts requests only from the TeXTogether website, still checks the user's sign-in and project membership, sends no email, and keeps its files in `~/.textogether-compiler`. Set `PORT`, `FIREBASE_PROJECT_ID`, `ALLOWED_ORIGINS` or `DATA_DIR` to change the defaults; in the website, `localStorage['tt-local-url']` changes the address it looks for.
 
@@ -124,6 +127,7 @@ The same email setup also sends **@mention** emails (to members mentioned in a c
 
 Cloud Run: run the `gcloud run deploy …` command again after `git pull`.
 Docker: `git pull && sudo DOMAIN=… docker compose up -d --build`.
+Your own computer: download the zip again, close the old compiler window, and start `start-local` from the new `server` folder.
 
 ## Local testing
 

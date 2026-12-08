@@ -38,6 +38,7 @@ import { latexFolding } from './folding.js';
 
 const $ = (s) => document.querySelector(s);
 const ic = (n, cls = '') => `<svg class="i${cls ? ` ${cls}` : ''}"><use href="#i-${n}"/></svg>`;
+const emptyHtml = (icon, title, text = '', cls = '') => `<div class="side-empty ${cls}">${ic(icon)}<b>${title}</b>${text ? `<span>${text}</span>` : ''}</div>`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const enc = encodeURIComponent;
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1106,45 +1107,122 @@ function mountEditor(F) {
   if (!p.readOnly) p.view.focus();
 }
 
-function compileDetails(t) {
-  const lines = [`Total ${t.total} s: preparing and uploading ${t.upload} s, LaTeX ${t.tex} s, downloading the PDF ${t.pdf} s.`];
-  if (useLocal() && !t.local) lines.unshift(`This was compiled on the server, because the browser could not reach the compiler on this computer${t.fellBack ? ` (${t.fellBack})` : ''}. On your computer it is usually several times faster.`);
+// What happened in the last compile: rows for the details card, notes (warnings and tips), and the same as sentences
+function compileFacts(t) {
   const secs = (rule) => (t.steps || []).filter((x) => x.rule === rule).map((x) => `${x.s} s`);
   const times = (n) => (n === 1 ? 'once' : `${n} times`);
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const size = (b) => (b < 1048576 ? `${Math.ceil(b / 1024)} KB` : `${(b / 1048576).toFixed(1)} MB`);
+  const rows = [];
+  const notes = [];
+  const lines = [];
+  const note = (tone, text) => { notes.push({ tone, text }); lines.push(text); };
+  if (useLocal() && !t.local) note('warn', `This was compiled on the server, because the browser could not reach the compiler on this computer${t.fellBack ? ` (${t.fellBack})` : ''}. On your computer it is usually several times faster.`);
+  lines.push(`Total ${t.total} s: preparing and uploading ${t.upload} s, LaTeX ${t.tex} s, downloading the PDF ${t.pdf} s.`);
   if (t.runs != null) {
     const lx = secs('latex');
     const bib = [...secs('bibtex'), ...secs('biber')];
-    lines.push(t.runs === 0 ? 'Nothing changed, so LaTeX did not need to run.'
-      : `LaTeX ran ${times(t.runs)}${lx.length === t.runs ? ` (${lx.join(' + ')})` : ''}${t.bibRuns ? ` and the bibliography tool ${times(t.bibRuns)}${bib.length ? ` (${bib.join(' + ')})` : ''}` : ''}.`);
-    if (t.runs > 1 && t.rerunBecause.length) lines.push(`It ran again because these changed: ${t.rerunBecause.join(', ')}.${t.runs >= 4 ? ' If this happens on every compile, a package writes something new each time (e.g. the time); see the Logs tab.' : ''}`);
+    const ran = t.runs === 0 ? '' : `${times(t.runs)}${lx.length === t.runs ? ` (${lx.join(' + ')})` : ''}`;
+    const bibRan = t.bibRuns ? `${times(t.bibRuns)}${bib.length ? ` (${bib.join(' + ')})` : ''}` : '';
+    rows.push(['LaTeX', t.runs === 0 ? 'Not needed: nothing changed' : `Ran ${ran}`]);
+    if (bibRan) rows.push(['Bibliography', `Ran ${bibRan}`]);
+    lines.push(t.runs === 0 ? 'Nothing changed, so LaTeX did not need to run.' : `LaTeX ran ${ran}${bibRan ? ` and the bibliography tool ${bibRan}` : ''}.`);
+    if (t.runs > 1 && t.rerunBecause?.length) {
+      rows.push(['Ran again for', t.rerunBecause.join(', ')]);
+      lines.push(`It ran again because these changed: ${t.rerunBecause.join(', ')}.`);
+    }
+    if (t.runs >= 4) note('tip', 'If LaTeX runs this often on every compile, a package writes something new each time (e.g. the time); see the Logs tab.');
   }
-  if (t.pages) lines.push(`PDF: ${t.pages} page${t.pages > 1 ? 's' : ''}, ${t.pdfBytes < 1048576 ? `${Math.ceil(t.pdfBytes / 1024)} KB` : `${(t.pdfBytes / 1048576).toFixed(1)} MB`}.${t.pdfBytes > 20 * 1048576 ? ' A PDF this big takes a while to download and show; smaller pictures (e.g. JPG for photos) help.' : ''}`);
+  if (t.pages) {
+    rows.push(['PDF', `${plural(t.pages, 'page')}, ${size(t.pdfBytes)}`]);
+    lines.push(`PDF: ${plural(t.pages, 'page')}, ${size(t.pdfBytes)}.`);
+    if (t.pdfBytes > 20 * 1048576) note('tip', 'A PDF this big takes a while to download and show; smaller pictures (e.g. JPG for photos) help.');
+  }
   const im = t.images;
   if (im?.slow) {
-    if (im.why) lines.push(`Images: ${im.slow} PNG image${im.slow > 1 ? 's are' : ' is'} slow for LaTeX (transparency, palette or interlacing) and can't be sped up here: ${im.why}. Saving them as JPG, or PNG without transparency, makes compiles faster.`);
-    else if (im.preparing) lines.push(`Images: ${im.preparing} slow PNG image${im.preparing > 1 ? 's are' : ' is'} being prepared once in the background; the next compiles will be faster.${im.fast ? ` ${im.fast} already prepared.` : ''}`);
-    else lines.push(`Images: ${im.fast} PNG image${im.fast > 1 ? 's' : ''} loaded from a prepared copy (faster, same picture).`);
+    const n = (k) => plural(k, 'PNG image');
+    const are = (k) => (k === 1 ? 'is' : 'are');
+    if (im.why) {
+      rows.push(['Pictures', `${n(im.slow)} slow for LaTeX, and they can't be sped up here: ${im.why}`]);
+      lines.push(`Images: ${n(im.slow)} ${are(im.slow)} slow for LaTeX (transparency, palette or interlacing) and can't be sped up here: ${im.why}. Saving them as JPG, or PNG without transparency, makes compiles faster.`);
+    } else if (im.preparing) {
+      rows.push(['Pictures', `${n(im.preparing)} being prepared, so the next compiles are faster${im.fast ? ` (${im.fast} ready)` : ''}`]);
+      lines.push(`Images: ${n(im.preparing)} ${are(im.preparing)} being prepared once in the background; the next compiles will be faster.${im.fast ? ` ${im.fast} already prepared.` : ''}`);
+    } else {
+      rows.push(['Pictures', `${n(im.fast)} loaded from a faster prepared copy`]);
+      lines.push(`Images: ${n(im.fast)} loaded from a prepared copy (faster, same picture).`);
+    }
   }
-  if (t.cacheNote) lines.push(`Preamble cache: ${t.cacheNote}.`);
-  if (t.draftNote) lines.push(`Fast preview could not be used: ${t.draftNote}.`);
-  if (t.draft) lines.push('⚡ Fast preview is on: pictures are shown as boxes of the same size. Download PDF always includes them.');
-  else if (Number(t.tex) > 5 && t.runs && fastOk()) lines.push('Tip: ⚡ Fast preview (above the PDF) shows pictures as boxes while you edit. With many pictures, compiling is then usually several times faster.');
-  return lines.join('\n');
+  if (t.cacheNote) {
+    rows.push(['Preamble cache', t.cacheNote[0].toUpperCase() + t.cacheNote.slice(1)]);
+    lines.push(`Preamble cache: ${t.cacheNote}.`);
+  }
+  if (t.draftNote) {
+    rows.push(['Fast preview', `Not used: ${t.draftNote}`]);
+    lines.push(`Fast preview could not be used: ${t.draftNote}.`);
+  } else if (t.draft) {
+    rows.push(['Fast preview', 'On: pictures are shown as boxes']);
+    lines.push('Fast preview is on: pictures are shown as boxes of the same size. Download PDF always includes them.');
+  } else if (Number(t.tex) > 5 && t.runs && fastOk()) note('tip', 'Tip: Fast preview (above the PDF) shows pictures as boxes while you edit. With many pictures, compiling is then usually several times faster.');
+  return { rows, notes, lines };
 }
-// ⚡ Fast preview: needs our own compiler (on this computer or a server)
+const compileDetails = (t) => compileFacts(t).lines.join('\n');
+function compileHeadline(t) {
+  // text: for the details card; chip: the short form for the status bar
+  if (useLocal() && !t.local) return { tone: 'warn', icon: 'warning', text: 'Compiled on the server', chip: `On server · ${t.total} s` };
+  if (t.status === 'failure') return { tone: 'err', icon: 'error', text: 'Compile failed', chip: `Failed · ${t.total} s` };
+  if (t.status === 'errors') return { tone: 'warn', icon: 'warning', text: 'Compiled with errors', chip: `With errors · ${t.total} s` };
+  if (t.runs === 0) return { tone: 'ok', icon: 'check-circle', text: 'Up to date', chip: `Up to date · ${t.total} s` };
+  return { tone: 'ok', icon: 'check-circle', text: 'Compiled', chip: `Compiled in ${t.total} s` };
+}
+// the details card above the status bar
+function openCompilePop(anchor) {
+  const t = P?.lastTiming;
+  const pop = $('#compile-pop');
+  if (!t || !anchor) return;
+  const h = compileHeadline(t);
+  const f = compileFacts(t);
+  const parts = [['Upload', +t.upload], ['LaTeX', +t.tex], ['PDF', +t.pdf]];
+  const sum = parts.reduce((x, [, v]) => x + v, 0) || 1;
+  pop.innerHTML = `
+    <div class="cp-head">
+      <span class="cp-ic ${h.tone}">${ic(h.icon)}</span>
+      <div class="cp-title"><b>${h.text}</b><span class="muted small">${t.local ? 'on this computer' : compilerUrl() ? 'on the compile server' : 'with the public compiler'}${t.draft ? ' · Fast preview' : ''}</span></div>
+      <span class="cp-time">${t.total}<small> s</small></span>
+      <button class="icon ghost cp-close" title="Close">${ic('x')}</button>
+    </div>
+    <div class="cp-bar" aria-hidden="true">${parts.map(([k, v], i) => `<i class="cp-s${i}" style="flex-grow:${Math.max(v / sum, 0.01)}"></i>`).join('')}</div>
+    <div class="cp-legend small">${parts.map(([k, v], i) => `<span><i class="cp-s${i}"></i>${k} ${v.toFixed(1)} s</span>`).join('')}</div>
+    <dl class="cp-rows">${f.rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+    ${f.notes.map((n) => `<p class="cp-note ${n.tone}">${ic(n.tone === 'warn' ? 'warning' : 'zap')}<span>${esc(n.text)}</span></p>`).join('')}`;
+  pop.classList.remove('hidden');
+  const r = anchor.getBoundingClientRect();
+  const w = Math.min(400, innerWidth - 16);
+  pop.style.width = `${w}px`;
+  pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
+  pop.style.bottom = `${Math.max(8, innerHeight - r.top + 8)}px`;
+  pop.querySelector('.cp-close').onclick = closeCompilePop;
+}
+function closeCompilePop() { $('#compile-pop').classList.add('hidden'); }
+const compilePopOpen = () => !$('#compile-pop').classList.contains('hidden');
+document.addEventListener('mousedown', (e) => { if (compilePopOpen() && !e.target.closest('#compile-pop, .compile-info')) closeCompilePop(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && compilePopOpen()) closeCompilePop(); });
+// Fast preview: needs our own compiler (on this computer or a server)
 const fastOk = () => useLocal() || !!compilerUrl();
 function updateFastBtn() {
   const b = $('#btn-fast');
   b.classList.toggle('hidden', !fastOk());
   b.setAttribute('aria-pressed', String(!!settings.fast));
 }
-$('#btn-fast').onclick = () => {
-  settings.fast = !settings.fast;
+function setFast(on) {
+  settings.fast = on;
   saveSettings();
   updateFastBtn();
-  toast(settings.fast ? '⚡ Fast preview on: pictures are shown as boxes while you edit, so compiling is much faster. Download PDF always includes the pictures.' : 'Fast preview off: the preview shows the pictures again.', 6000);
+  toast(settings.fast ? 'Fast preview on: pictures are shown as boxes while you edit, so compiling is much faster. Download PDF always includes the pictures.' : 'Fast preview off: the preview shows the pictures again.', 6000);
+  if (P?.panel === 'settings' && $('#set-fast')) $('#set-fast').checked = !!settings.fast;
   if (P) compile();
-};
+}
+$('#btn-fast').onclick = () => setFast(!settings.fast);
 function updateStatus() {
   updateFastBtn();
   if (!P) return;
@@ -1152,25 +1230,29 @@ function updateStatus() {
   if (P.view) {
     const pos = P.view.state.selection.main.head;
     const line = P.view.state.doc.lineAt(pos);
-    bits.push(`Line ${line.number}, Col ${pos - line.from + 1}`);
+    bits.push(`<span class="sb-item sb-pos">Line ${line.number}, Col ${pos - line.from + 1}</span>`);
   }
-  // last compile: right after the position, so it isn't cut off when the editor is narrow; click (or hover) for details
+  // last compile: right after the position, so it isn't cut off when the editor is narrow; click for details, hover for a summary
   const lt = (useLocal() || compilerUrl()) ? P.lastTiming : null;
-  if (lt) bits.push(`<span class="compile-info${lt.runs >= 3 ? ' warn-runs' : ''}" role="button" tabindex="0" title="${esc(compileDetails(lt))}">last compile ${lt.total} s${lt.cached ? ' ⚡' : ''}${lt.runs === 0 ? ' (no changes)' : lt.runs >= 3 ? ` · LaTeX ran ${lt.runs}×` : ''}${useLocal() && !lt.local ? ' <b class="fell-back">⚠ on server</b>' : ''}</span>`);
+  if (lt) {
+    const h = compileHeadline(lt);
+    const label = h.chip;
+    const extra = lt.draft ? '<span class="sb-extra"> · Fast preview</span>' : lt.runs >= 3 ? `<span class="sb-extra"> · <em class="warn-runs">LaTeX ran ${lt.runs}×</em></span>` : '';
+    bits.push(`<button class="sb-chip compile-info ${h.tone}" aria-haspopup="dialog" title="${esc(compileDetails(lt))}">${ic(h.icon)}<span>${label}${extra}</span></button>`);
+  }
   if (P.readOnly) bits.push('<span class="pill">Read-only</span>');
-  if (P.meta?.track) bits.push('<span class="pill track">Track changes ON</span>');
+  if (P.meta?.track) bits.push('<span class="pill track">Track changes on</span>');
   const target = P.files.size ? (() => {
     const A = P.files.get(P.active);
     if (P.view && A && A.fid !== P.meta?.mainFile && /\.tex$/i.test(A.name) && hasDocclass(P.view.state.doc.sliceString(0, 30000))) return A;
     return P.files.get(P.meta?.mainFile);
   })() : null;
   if (useLocal() || compilerUrl()) {
-    const where = useLocal() ? 'this computer' : 'own server';
-    bits.push(`<span class="muted">compiler: <button class="link" id="compiler-switch" title="${useLocal() ? 'Compiling on this computer. Click to compile on the server instead.' : 'Click to compile on this computer instead (faster, needs the local compiler running)'}">${where}</button></span>`);
+    bits.push(`<button class="sb-chip plain" id="compiler-switch" title="${useLocal() ? 'Compiling on this computer. Click to compile on the server instead.' : 'Compiling on the compile server. Click to compile on this computer instead (faster, needs the local compiler running).'}">${ic(useLocal() ? 'monitor' : 'server')}<span>${useLocal() ? 'This computer' : 'Own server'}</span></button>`);
   }
-  if (target) bits.push(`<span class="muted" title="The open file is compiled when it has its own \\documentclass; otherwise the main file is.">compiles: ${esc(target.name)}</span>`);
+  if (target) bits.push(`<span class="sb-item sb-target" title="The open file is compiled when it has its own \\documentclass; otherwise the main file is.">${ic('file-text')}<span>Compiles ${esc(target.name)}</span></span>`);
   $('#sync-to-pdf').classList.toggle('hidden', !(useLocal() || compilerUrl()) || !P.view);
-  $('#statusbar').innerHTML = bits.join(' · ');
+  $('#statusbar').innerHTML = bits.join('<i class="sb-sep" aria-hidden="true"></i>');
 }
 
 // ---------- Marks (comments + tracked changes) ----------
@@ -1761,6 +1843,7 @@ async function compile(mode = 'view') { // 'view' | 'download' | 'log'
   if ([...P.files.values()].some((F) => !F.loaded)) return toast('Still loading files, try again in a second');
   if (compiling) { if (mode === 'view') compileAgain = true; return; }
   compiling = true;
+  $('#btn-compile').classList.add('busy');
   const cEl = $('#compiling');
   cEl.textContent = 'Compiling…';
   cEl.classList.remove('hidden');
@@ -1811,6 +1894,7 @@ async function compile(mode = 'view') { // 'view' | 'download' | 'log'
     toast(e.message, 8000);
   } finally {
     compiling = false;
+    $('#btn-compile').classList.remove('busy');
     clearInterval(cTick);
     cEl.dataset.secs = '';
     cEl.classList.add('hidden');
@@ -1823,7 +1907,7 @@ const compilerUrl = () => (localStorage.getItem('tt-compiler') ?? window.COMPILE
 // "Compile on this computer": the same compile server, run on your own computer (server/start-local); only compiling goes there
 const localUrl = () => (localStorage.getItem('tt-local-url') || 'http://127.0.0.1:4790').trim().replace(/\/+$/, '');
 const useLocal = () => !!settings.localCompile;
-const LOCAL_DOWN = 'The compiler on this computer is not running. Start it (☰ Menu → Compile on this computer → how to set it up), or turn that option off.';
+const LOCAL_DOWN = 'The compiler on this computer is not running. Start it (Settings, Compile on this computer, How to set it up), or turn that option off.';
 // fetch, or XMLHttpRequest when the caller wants to know when the upload has finished (fetch can't tell)
 function xhrFetch(url, { method = 'GET', body, headers = {} }, onUploaded) {
   return new Promise((resolve, reject) => {
@@ -1862,7 +1946,7 @@ async function compileOnServer(mode) {
   } catch (e) {
     if (!e.network || !compilerUrl()) throw e;
     // never silent: a fallback to the (much slower) server is shown every time, with the reason
-    toast(`Could not reach the compiler on this computer (${e.why || e.message}), so this is being compiled on the server, which is much slower. Check that the compiler window is open, or turn off "Compile on this computer" in ☰ Menu.`, 9000);
+    toast(`Could not reach the compiler on this computer (${e.why || e.message}), so this is being compiled on the server, which is much slower. Check that the compiler window is open, or turn off "Compile on this computer" in Settings.`, 9000);
     await compileVia(compilerUrl(), mode);
     if (P.lastTiming) { P.lastTiming.fellBack = e.why || e.message; updateStatus(); }
   }
@@ -1871,7 +1955,7 @@ async function compileVia(base, mode) {
   const t0 = performance.now();
   const files = [...P.files.values()].filter((F) => !F.folder);
   const main = compileTarget();
-  if (!main || main.binary) throw new Error('Choose a main .tex file in ☰ Menu');
+  if (!main || main.binary) throw new Error('Choose a main .tex file in Settings');
   P.compiledFid = main.fid;
   const enc8 = new TextEncoder();
   const entries = [];
@@ -1918,15 +2002,16 @@ async function compileVia(base, mode) {
   }
   const sec = (ms) => (Math.max(0, ms) / 1000).toFixed(1);
   const tex = result.ms || 0;
-  P.lastTiming = { total: sec(tPdf - t0), tex: sec(tex), upload: sec(tDone - t0 - tex), pdf: sec(tPdf - tDone), cached: !!result.cachedPreamble, local: base === localUrl(),
+  P.lastTiming = { status: result.status, total: sec(tPdf - t0), tex: sec(tex), upload: sec(tDone - t0 - tex), pdf: sec(tPdf - tDone), cached: !!result.cachedPreamble, local: base === localUrl(),
     runs: result.runs, bibRuns: result.bibRuns || 0, rerunBecause: result.rerunBecause || [], cacheNote: result.cacheNote,
     steps: result.steps, pages: result.pages, pdfBytes: result.pdfBytes, images: result.images, draft: !!result.draft,
     // an older compiler program ignores the request (it doesn't answer "draft" at all)
     draftNote: result.draftNote || (manifest.draft && result.draft === undefined ? (base === localUrl()
-      ? 'the compiler program on this computer is an older version. Download it again (Menu, Compile on this computer, How to set it up) and restart it'
+      ? 'the compiler program on this computer is an older version. Download it again (Settings, Compile on this computer, How to set it up) and restart it'
       : 'the compile server is an older version and needs updating') : undefined) };
   if (P.lastTiming.draftNote && !compileVia.draftWarned) { compileVia.draftWarned = true; toast(`Fast preview could not be used: ${P.lastTiming.draftNote}.`, 9000); }
   updateStatus();
+  if (compilePopOpen()) openCompilePop(document.querySelector('.compile-info'));
   if (mode === 'log') showPdfTab('log');
 }
 
@@ -1990,11 +2075,17 @@ function submitForm(parts, mode) {
 const pdfView = new PdfView($('#pdfview'), (n, total) => { $('#pdf-page').textContent = `${n} / ${total}`; });
 pdfView.onDblClick = (page, x, y) => syncToSource(page, x, y);
 $('#sync-to-pdf').onclick = () => syncToPdf();
+new ResizeObserver(([e]) => {
+  const w = e.contentRect.width;
+  const bar = $('.statusbar');
+  bar.classList.toggle('sb-narrow', w < 700);
+  bar.classList.toggle('sb-tiny', w < 560);
+  bar.classList.toggle('sb-mini', w < 400);
+}).observe($('.statusbar'));
 $('#statusbar').addEventListener('click', (e) => {
   if (e.target.closest('#compiler-switch')) setLocalCompile(!useLocal());
-  else if (e.target.closest('.compile-info') && P?.lastTiming) toast(compileDetails(P.lastTiming), 20000);
+  else if (e.target.closest('.compile-info') && P?.lastTiming) { if (compilePopOpen()) closeCompilePop(); else openCompilePop(e.target.closest('.compile-info')); }
 });
-$('#statusbar').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.closest('.compile-info') && P?.lastTiming) toast(compileDetails(P.lastTiming), 20000); });
 async function localHealth() {
   try {
     const ctl = new AbortController();
@@ -2063,7 +2154,7 @@ function setLog(text, failedCompile = false) {
       return `<div class="log-item ${e.type}" data-i="${i}">
         <div class="log-where">${e.type === 'error' ? `${ic('error')} Error` : e.type === 'warning' ? `${ic('warning')} Warning` : `${ic('ruler')} Typesetting`}${F ? ` · ${esc(F.name)}` : ''}${e.line ? `, line ${e.line}` : ''}</div>
         <div class="log-msg">${esc(e.msg)}</div>${e.ctx ? `<code>${esc(e.ctx)}</code>` : ''}</div>`;
-    }).join('') || (failedCompile ? '' : '<p class="muted">No errors or warnings.</p>')}
+    }).join('') || (failedCompile ? '' : emptyHtml('check-circle', 'No errors or warnings', 'The last compile went through cleanly.', 'ok'))}
     <details><summary>Raw log</summary><pre>${esc(text)}</pre></details>`;
   if (failedCompile) showPdfTab('log');
 }
@@ -2287,7 +2378,7 @@ function paletteCommands() {
     { label: 'History', run: () => openPanel('history') },
     { label: 'Chat', run: () => openPanel('chat') },
     { label: 'Share', run: () => $('#btn-share').click() },
-    { label: 'Menu and settings', run: () => openPanel('settings') },
+    { label: 'Settings', run: () => openPanel('settings') },
     { label: 'Word count', run: wordCount },
     { label: 'Check grammar', run: grammarCheck },
     { label: 'Download PDF', run: () => $('#btn-download').click() },
@@ -2367,7 +2458,7 @@ function runPalette(i) {
   if (!it || it.empty) return;
   closePalette(false);
   it.run();
-  if (!/Share|Menu|Comments|Chat|History|Track|New file|Check grammar|Go to/.test(it.label)) P?.view?.focus();
+  if (!/Share|Settings|Comments|Chat|History|Track|New file|Check grammar|Go to/.test(it.label)) P?.view?.focus();
 }
 $('#palette-input').addEventListener('input', () => { pal.sel = 0; renderPalette(); });
 $('#palette-input').addEventListener('keydown', (e) => {
@@ -2454,7 +2545,7 @@ function markChatSeen() {
   setBadge('chat', 0);
 }
 
-const PANEL_TITLES = { comments: 'Comments', review: 'Track changes', history: 'History', chat: 'Chat', settings: 'Menu' };
+const PANEL_TITLES = { comments: 'Comments', review: 'Track changes', history: 'History', chat: 'Chat', settings: 'Settings' };
 function renderPanel() {
   if (!P?.panel) return;
   $('#side-title').textContent = PANEL_TITLES[P.panel];
@@ -2498,12 +2589,12 @@ function renderComments(body) {
   body.innerHTML = `
     ${!P.canComment ? '<p class="muted small">You can view comments but not add them (view-only access).</p>' : ''}
     ${F && !F.binary && P.canComment ? `<div class="new-cmt">
-      <textarea class="cmt-input" rows="2" placeholder="Select text in the editor, then write a comment… (type @ to mention someone)"></textarea>
+      <textarea class="cmt-input" rows="3" placeholder="Select text in the editor, then write a comment. Type @ to mention someone."></textarea>
       <div class="row end"><button class="primary" id="cmt-add">Comment on selection</button></div>
     </div>` : ''}
-    ${here.filter((c) => !c.resolved).map(card).join('') || '<p class="muted small">No open comments in this file.</p>'}
+    ${here.filter((c) => !c.resolved).map(card).join('') || emptyHtml('comment', 'No open comments in this file', P.canComment ? 'Select some text in the editor, write above and press Comment on selection.' : '')}
     ${elsewhere.length ? `<p class="muted small">Open comments in other files: ${[...new Set(elsewhere.map((c) => P.files.get(c.fid)?.name).filter(Boolean))].map((n) => esc(n)).join(', ')}</p>` : ''}
-    <label class="chk small"><input type="checkbox" id="show-resolved" ${showResolved ? 'checked' : ''}> Show resolved</label>
+    <label class="chk small toggle-row"><span>Show resolved comments</span><input type="checkbox" class="toggle" id="show-resolved" ${showResolved ? 'checked' : ''}></label>
     ${showResolved ? here.filter((c) => c.resolved).map(card).join('') : ''}`;
   $('#cmt-add')?.addEventListener('click', addComment);
   body.querySelectorAll('.cmt-input, .reply-input').forEach(mentionHelper);
@@ -2622,8 +2713,8 @@ function renderReview(body) {
     return a != null && b != null && b > a ? F.ytext.toString().slice(a, b) : '';
   };
   body.innerHTML = `
-    <label class="switch"><input type="checkbox" id="track-toggle" ${P.meta.track ? 'checked' : ''} ${P.readOnly ? 'disabled' : ''}>
-      <span><b>Track changes</b><br><span class="muted small">When on, everyone's edits become suggestions that can be accepted or rejected.</span></span></label>
+    <label class="switch"><span><b>Track changes</b><br><span class="muted small">When on, everyone's edits become suggestions that can be accepted or rejected.</span></span>
+      <input type="checkbox" class="toggle" id="track-toggle" ${P.meta.track ? 'checked' : ''} ${P.readOnly ? 'disabled' : ''}></label>
     ${list.length && !P.readOnly ? `<div class="row"><button id="acc-all">${ic('check')} Accept all</button><button id="rej-all">${ic('x')} Reject all</button></div>` : ''}
     ${list.map((ch) => `
       <div class="chg" data-chid="${ch.id}">
@@ -2631,7 +2722,7 @@ function renderReview(body) {
           <span class="muted small">${ch.type === 'ins' ? 'added' : 'deleted'} · ${esc(P.files.get(ch.fid)?.name || '')}</span></div>
         <div class="${ch.type === 'ins' ? 'ins-text' : 'del-text'}">${esc(textOf(ch).slice(0, 200)) || '<i class="muted">(empty)</i>'}</div>
         ${P.readOnly ? '' : `<div class="row small"><button data-ract="accept">${ic('check')} Accept</button><button data-ract="reject">${ic('x')} Reject</button></div>`}
-      </div>`).join('') || '<p class="muted small">No pending changes.</p>'}`;
+      </div>`).join('') || emptyHtml('review', 'No pending changes', P.meta.track ? 'Edits made from now on show up here, to accept or reject.' : 'Turn on track changes to review edits before they are kept.')}`;
   $('#track-toggle').onchange = (e) => updateDoc(projDoc(P.pid), { track: e.target.checked }).catch((er) => toast(niceError(er)));
   const all = async (accept) => {
     if (!confirm(`${accept ? 'Accept' : 'Reject'} all ${list.length} changes?`)) return;
@@ -2678,7 +2769,7 @@ async function renderHistory(body) {
     <div class="ver" data-i="${i}">
       <div><b>${v.label ? esc(v.label) : v.auto ? 'Auto-saved' : 'Saved'}</b> <span class="muted small">${new Date(tsMs(v.ts)).toLocaleString()}</span></div>
       <div class="muted small">by ${esc(v.name)} · ${v.text.length.toLocaleString()} characters</div>
-    </div>`).join('') || '<p class="muted small">No versions yet.</p>';
+    </div>`).join('') || emptyHtml('history', 'No versions yet', 'Save one to be able to compare with it or go back to it later.');
   $('#ver-list').onclick = (e) => {
     const it = e.target.closest('.ver');
     if (it) openVersion(F, P.versions[+it.dataset.i]);
@@ -2722,7 +2813,7 @@ function renderChat(body) {
       <div class="msg ${m.by === user.uid ? 'mine' : ''}">
         <div class="small"><b style="color:${esc(m.color)}">${esc(m.name)}</b> <span class="muted">${timeAgo(tsMs(m.ts))}</span></div>
         <div>${esc(m.text)}</div>
-      </div>`).join('') || '<p class="muted small">No messages yet.</p>'}</div>
+      </div>`).join('') || emptyHtml('chat', 'No messages yet', 'Messages here are seen by everyone in this project.')}</div>
     <div class="chat-send"><input type="text" class="chat-input" placeholder="Message… (Enter to send)" maxlength="2000"></div>`;
   const listEl = body.querySelector('.chat-list');
   listEl.scrollTop = listEl.scrollHeight;
@@ -2739,68 +2830,101 @@ function renderChat(body) {
 function renderSettings(body) {
   const tex = [...P.files.values()].filter((F) => !F.folder && !F.binary && ext(F.name) === 'tex');
   const ro = P.readOnly ? 'disabled' : '';
+  const gh = ghSettings();
+  const toggle = (id, on) => `<input type="checkbox" class="toggle" id="${id}" ${on ? 'checked' : ''}>`;
+  const row = (label, sub, control) => `<label class="set-row"><span class="set-text"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span>${control}</label>`;
+  const opts = (list, cur) => list.map(([v, t]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${t}</option>`).join('');
   body.innerHTML = `
-    <h4>Project</h4>
-    <label class="field">Main file <select id="set-main" ${ro}>${tex.map((F) => `<option value="${F.fid}" ${F.fid === P.meta.mainFile ? 'selected' : ''}>${esc(F.name)}</option>`).join('')}</select></label>
-    <label class="field">Compiler <select id="set-engine" ${ro}>
-      ${['pdflatex', 'xelatex', 'lualatex'].map((e) => `<option value="${e}" ${e === (P.meta.engine || 'pdflatex') ? 'selected' : ''}>${{ pdflatex: 'pdfLaTeX', xelatex: 'XeLaTeX', lualatex: 'LuaLaTeX' }[e]}</option>`).join('')}
-    </select></label>
-    <label class="chk"><input type="checkbox" id="set-auto" ${settings.auto ? 'checked' : ''}> Auto-compile while typing</label>
-    <label class="field col-field">Compile server <input type="text" id="set-server" placeholder="empty = free texlive.net" value="${esc(compilerUrl())}"></label>
-    <p class="muted small" id="server-status"></p>
-    <label class="chk"><input type="checkbox" id="set-local" ${useLocal() ? 'checked' : ''}> ⚡ Compile on this computer (faster)</label>
-    <p class="muted small" id="local-status">${useLocal() ? 'Checking…' : 'Uses your computer\'s LaTeX for compiling. Editing, comments and everything else stay online, and others are not affected.'}</p>
-    <details class="small local-help"><summary>How to set it up (one time)</summary>
-      <ol>
-        <li>Install <b>LaTeX</b>: <a href="https://tug.org/texlive/" target="_blank" rel="noopener">TeX Live</a> (Windows/Linux), <a href="https://tug.org/mactex/" target="_blank" rel="noopener">MacTeX</a> (Mac) or <a href="https://miktex.org/" target="_blank" rel="noopener">MiKTeX</a> (then also <a href="https://strawberryperl.com/" target="_blank" rel="noopener">Strawberry Perl</a>). Skip this if you already compile LaTeX on this computer.</li>
-        <li>Install <a href="https://nodejs.org/" target="_blank" rel="noopener">Node.js</a> (LTS).</li>
-        <li><a href="https://github.com/Soumik969/latex_sim/archive/refs/heads/main.zip">Download the compiler program</a> (one time) and unzip it anywhere. Your projects stay online; nothing else needs downloading.</li>
-        <li>In the <code>server</code> folder, double-click <b>start-local.cmd</b> (Windows) or <b>start-local.command</b> (Mac; right-click → Open the first time). On Linux run <code>./start-local.sh</code>. Keep that window open while you work.</li>
-        <li>Tick the box above. If the browser asks to let this site use apps on this device, choose <b>Allow</b>.</li>
-      </ol>
-      <p>After that, just start it (step 4) when you sit down to work. It compiles every project, new ones too: the browser sends it the files automatically. Without it running, compiles go to the server as usual.</p>
+    <section class="set-group">
+      <h4 class="set-title">Compiling</h4>
+      <div class="set-card">
+        ${row('Main file', '', `<select id="set-main" ${ro}>${tex.map((F) => `<option value="${F.fid}" ${F.fid === P.meta.mainFile ? 'selected' : ''}>${esc(F.name)}</option>`).join('')}</select>`)}
+        ${row('Compiler', '', `<select id="set-engine" ${ro}>${opts([['pdflatex', 'pdfLaTeX'], ['xelatex', 'XeLaTeX'], ['lualatex', 'LuaLaTeX']], P.meta.engine || 'pdflatex')}</select>`)}
+        ${row('Auto-compile', 'Compiles a moment after you stop typing', toggle('set-auto', settings.auto))}
+        ${fastOk() ? row('Fast preview', 'Shows pictures as boxes while you edit, so compiling is much faster', toggle('set-fast', settings.fast)) : ''}
+      </div>
+    </section>
+    <section class="set-group">
+      <h4 class="set-title">Where to compile</h4>
+      <div class="set-card">
+        ${row('Compile on this computer', 'Much faster for big documents. Everything else stays online.', toggle('set-local', useLocal()))}
+        <div class="set-status" id="local-status"></div>
+        <details class="set-help local-help"><summary>How to set it up (one time)</summary>
+          <ol>
+            <li>Install <b>LaTeX</b>: <a href="https://tug.org/texlive/" target="_blank" rel="noopener">TeX Live</a> (Windows/Linux), <a href="https://tug.org/mactex/" target="_blank" rel="noopener">MacTeX</a> (Mac) or <a href="https://miktex.org/" target="_blank" rel="noopener">MiKTeX</a> (then also <a href="https://strawberryperl.com/" target="_blank" rel="noopener">Strawberry Perl</a>). Skip this if you already compile LaTeX on this computer.</li>
+            <li>Install <a href="https://nodejs.org/" target="_blank" rel="noopener">Node.js</a> (LTS).</li>
+            <li><a href="https://github.com/Soumik969/latex_sim/archive/refs/heads/main.zip">Download the compiler program</a> and unzip it anywhere. Your projects stay online; nothing else needs downloading.</li>
+            <li>In the <code>server</code> folder, double-click <b>start-local.cmd</b> (Windows) or <b>start-local.command</b> (Mac; right-click, Open the first time). On Linux run <code>./start-local.sh</code>. Keep that window open while you work.</li>
+            <li>Turn on the switch above. If the browser asks to let this site use apps on this device, choose <b>Allow</b>.</li>
+          </ol>
+          <p>After that, just start it (step 4) when you sit down to work. It compiles every project, new ones too: the browser sends it the files. Without it running, compiles go to the server as usual.</p>
+        </details>
+        <div class="set-row col">
+          <span class="set-text"><b>Compile server</b><small>Used when this computer's compiler is off</small></span>
+          <input type="text" id="set-server" placeholder="https://… (empty: free public compiler)" value="${esc(compilerUrl())}" spellcheck="false">
+          <div class="set-status" id="server-status"></div>
+        </div>
+      </div>
+    </section>
+    <section class="set-group">
+      <h4 class="set-title">Editor</h4>
+      <div class="set-card">
+        ${row('Theme', '', `<select id="set-theme">${opts([['light', 'Light'], ['dark', 'Dark']], settings.theme)}</select>`)}
+        ${row('Font size', '', `<select id="set-font">${opts([12, 13, 14, 15, 16, 18, 20].map((n) => [n, `${n} px`]), settings.fontSize)}</select>`)}
+        ${row('Keybindings', '', `<select id="set-keys">${opts([['default', 'Default'], ['vim', 'Vim']], settings.keys)}</select>`)}
+        ${row('Spell check', "Uses your browser's dictionary", toggle('set-spell', settings.spell))}
+      </div>
+    </section>
+    <section class="set-group">
+      <h4 class="set-title">Tools</h4>
+      <div class="set-tiles">
+        <button id="set-wc" class="tile">${ic('hash')}<span>Word count</span></button>
+        <button id="set-grammar" class="tile" title="Check spelling and grammar of the open file with LanguageTool">${ic('check')}<span>Check grammar</span></button>
+        <button id="set-pdf" class="tile">${ic('download')}<span>Download PDF</span></button>
+        <button id="set-zip" class="tile" title="Download all files of the project as a .zip">${ic('archive')}<span>Download source</span></button>
+      </div>
+    </section>
+    <details class="set-group set-fold" id="gh-fold" ${gh.repo ? 'open' : ''}>
+      <summary class="set-title">${ic('chev-right', 'chev')}GitHub backup</summary>
+      <div class="set-card set-pad">
+        <p class="muted small">Save versions of this project to a GitHub repository, and pull changes made there. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Create a token</a>: choose <i>Only select repositories</i>, your repository, then <i>Contents: Read and write</i>.</p>
+        <label class="set-field">Repository <input type="text" id="gh-repo" placeholder="owner/repo-name" value="${esc(gh.repo)}" ${ro} spellcheck="false"></label>
+        <label class="set-field">Branch <input type="text" id="gh-branch" placeholder="main" value="${esc(gh.branch)}" ${ro} spellcheck="false"></label>
+        <label class="set-field">Your token <small class="muted">kept only in this browser</small><input type="password" id="gh-token" placeholder="${ghToken() ? 'Saved. Paste a new one to replace it' : 'github_pat_…'}" autocomplete="off"></label>
+        <div class="row"><button id="gh-push">${ic('upload')} Push to GitHub</button><button id="gh-pull" ${ro}>${ic('download')} Pull from GitHub</button></div>
+        <p class="muted small" id="gh-status"></p>
+      </div>
     </details>
-    <h4>Editor</h4>
-    <label class="field">Theme <select id="set-theme"><option value="light">Light</option><option value="dark" ${settings.theme === 'dark' ? 'selected' : ''}>Dark</option></select></label>
-    <label class="field">Font size <select id="set-font">${[12, 13, 14, 15, 16, 18, 20].map((s) => `<option ${s === settings.fontSize ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
-    <label class="field">Keybindings <select id="set-keys"><option value="default">Default</option><option value="vim" ${settings.keys === 'vim' ? 'selected' : ''}>Vim</option></select></label>
-    <label class="chk"><input type="checkbox" id="set-spell" ${settings.spell ? 'checked' : ''}> Spell check (uses your browser's dictionary)</label>
-    <h4>Tools</h4>
-    <div class="col">
-      <button id="set-wc">${ic('hash')} Word count</button>
-      <button id="set-grammar" title="Check spelling and grammar of the open file with LanguageTool">${ic('check')} Check grammar</button>
-      <button id="set-pdf">${ic('download')} Download PDF</button>
-      <button id="set-zip">${ic('archive')} Download source (.zip)</button>
-      <button id="set-reset-compiler" title="Try reading compiler output directly again">${ic('reset')} Reset compiler mode</button>
-    </div>
-    <h4>GitHub backup</h4>
-    <p class="muted small">Save versions of this project to a GitHub repository, and pull changes made there. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Create a token</a>: choose <i>Only select repositories</i> → your repo → <i>Contents: Read and write</i>.</p>
-    <label class="field col-field">Repository <input type="text" id="gh-repo" placeholder="owner/repo-name" value="${esc(ghSettings().repo)}" ${ro}></label>
-    <label class="field col-field">Branch <input type="text" id="gh-branch" placeholder="main" value="${esc(ghSettings().branch)}" ${ro}></label>
-    <label class="field col-field">Your token (kept only in this browser) <input type="password" id="gh-token" placeholder="${ghToken() ? 'saved ✓ (paste to replace)' : 'github_pat_…'}" autocomplete="off"></label>
-    <div class="row"><button id="gh-push">${ic('upload')} Push to GitHub</button><button id="gh-pull" ${ro}>${ic('download')} Pull from GitHub</button></div>
-    <p class="muted small" id="gh-status"></p>
-    <h4>Keyboard shortcuts</h4>
-    <table class="keys small">
-      <tr><td><kbd>Ctrl/⌘</kbd>+<kbd>S</kbd></td><td>Compile</td></tr>
-      <tr><td><kbd>Ctrl/⌘</kbd>+<kbd>F</kbd></td><td>Find / replace</td></tr>
-      <tr><td><kbd>Ctrl/⌘</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd></td><td>Undo / redo</td></tr>
-      <tr><td><kbd>Ctrl/⌘</kbd>+<kbd>/</kbd></td><td>Comment out lines</td></tr>
-      <tr><td><kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd></td><td>Move line</td></tr>
-      <tr><td><kbd>Ctrl/⌘</kbd>+<kbd>D</kbd></td><td>Select next occurrence</td></tr>
-      <tr><td><kbd>Ctrl/⌘</kbd>+<kbd>]</kbd> / <kbd>[</kbd></td><td>Indent / outdent</td></tr>
-    </table>`;
+    <details class="set-group set-fold">
+      <summary class="set-title">${ic('chev-right', 'chev')}Keyboard shortcuts</summary>
+      <div class="set-card set-pad">
+        <table class="keys small">
+          <tr><td><kbd>Ctrl/⌘</kbd> <kbd>S</kbd></td><td>Compile</td></tr>
+          <tr><td><kbd>Ctrl/⌘</kbd> <kbd>P</kbd></td><td>Go to a file, section or command</td></tr>
+          <tr><td><kbd>Ctrl/⌘</kbd> <kbd>F</kbd></td><td>Find and replace</td></tr>
+          <tr><td><kbd>Ctrl/⌘</kbd> <kbd>Z</kbd> / <kbd>Y</kbd></td><td>Undo / redo</td></tr>
+          <tr><td><kbd>Ctrl/⌘</kbd> <kbd>/</kbd></td><td>Comment out lines</td></tr>
+          <tr><td><kbd>Alt</kbd> <kbd>↑</kbd> / <kbd>↓</kbd></td><td>Move line</td></tr>
+          <tr><td><kbd>Ctrl/⌘</kbd> <kbd>D</kbd></td><td>Select next occurrence</td></tr>
+          <tr><td><kbd>Ctrl/⌘</kbd> <kbd>]</kbd> / <kbd>[</kbd></td><td>Indent / outdent</td></tr>
+        </table>
+      </div>
+    </details>
+    <p class="set-foot small muted">Compiling with the public compiler fails oddly? <button class="link" id="set-reset-compiler" title="Try reading the public compiler's output directly again">Reset compiler mode</button></p>`;
   $('#set-main').onchange = (e) => updateDoc(projDoc(P.pid), { mainFile: e.target.value }).catch((er) => toast(niceError(er)));
   $('#set-engine').onchange = (e) => updateDoc(projDoc(P.pid), { engine: e.target.value }).catch((er) => toast(niceError(er)));
   $('#set-auto').onchange = (e) => { settings.auto = e.target.checked; saveSettings(); };
+  if ($('#set-fast')) $('#set-fast').onchange = (e) => setFast(e.target.checked);
+  const status = (el, tone, text) => { if (el) el.innerHTML = text ? `<i class="sdot ${tone}"></i><span>${esc(text)}</span>` : ''; };
   const checkServer = async () => {
     const u = compilerUrl();
-    if (!u) { $('#server-status').textContent = 'Using the free public compiler (about 1 MB per compile).'; return; }
-    $('#server-status').textContent = 'Checking server…';
+    if (!u) return status($('#server-status'), 'off', 'Using the free public compiler (about 1 MB per compile).');
+    status($('#server-status'), 'wait', 'Checking the server…');
     try {
       const j = await (await fetch(`${u}/health`)).json();
-      $('#server-status').textContent = j.ok ? `✓ Connected. Files up to ${j.maxFileMB} MB, SyncTeX enabled.` : 'Server did not answer correctly.';
-    } catch { $('#server-status').textContent = '✗ Cannot reach this server.'; }
+      if (j.ok) status($('#server-status'), 'ok', `Connected. Files up to ${j.maxFileMB} MB, SyncTeX enabled.`);
+      else status($('#server-status'), 'err', 'The server did not answer correctly.');
+    } catch { status($('#server-status'), 'err', 'Cannot reach this server.'); }
   };
   $('#set-server').onchange = (e) => {
     const v = e.target.value.trim();
@@ -2811,11 +2935,13 @@ function renderSettings(body) {
   };
   checkServer();
   $('#set-local').onchange = (e) => setLocalCompile(e.target.checked);
-  if (useLocal()) localHealth().then((h) => {
-    const el = $('#local-status');
-    if (!el) return;
-    el.textContent = h ? `✓ Running on this computer${h.tex ? `: ${h.tex.replace(/^This is /, '')}` : ''}.` : '✗ Not found on this computer. Start it (see below). If it is running, allow this site to use apps on this device (icon at the left of the address bar).';
-  });
+  if (useLocal()) {
+    status($('#local-status'), 'wait', 'Checking…');
+    localHealth().then((h) => {
+      if (h) status($('#local-status'), 'ok', `Running on this computer${h.tex ? `: ${h.tex.replace(/^This is /, '')}` : ''}.`);
+      else status($('#local-status'), 'err', 'Not found on this computer. Start it (see below). If it is running, allow this site to use apps on this device (icon at the left of the address bar).');
+    });
+  }
   $('#set-theme').onchange = (e) => { settings.theme = e.target.value; saveSettings(); document.body.classList.toggle('dark', settings.theme === 'dark'); updateThemeButton(); reconfigureEditor(); };
   $('#set-font').onchange = (e) => { settings.fontSize = +e.target.value; saveSettings(); reconfigureEditor(); };
   $('#set-keys').onchange = (e) => { settings.keys = e.target.value; saveSettings(); reconfigureEditor(); };
@@ -2899,6 +3025,7 @@ function renderMembers() {
     .sort((a, b) => (a === owner ? -1 : b === owner ? 1 : a.localeCompare(b)))
     .map((m) => `
       <li>
+        <span class="avatar sm" style="background:${colorFor(m).color}" aria-hidden="true">${esc(initials(m.split('@')[0]))}</span>
         <span class="email">${esc(m)}</span>
         ${m === me ? '<span class="tag">you</span>' : ''}
         ${m === owner ? '<span class="tag">owner</span>'

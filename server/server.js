@@ -712,7 +712,7 @@ server.requestTimeout = 10 * 60e3;
 // server closes the idle connection fails ("cannot reach the compile server"), which auto-compile made likely
 server.keepAliveTimeout = 65e3;
 server.headersTimeout = 66e3;
-// which TeX is installed (shown in the website's menu); in local mode, explain clearly what is missing
+// which TeX is installed (shown in the website's Settings); in local mode, explain clearly what is missing
 let texVersion = '';
 (async () => {
   const v = await run('pdftex', ['--version'], os.tmpdir(), 20000);
@@ -726,6 +726,6 @@ let texVersion = '';
 server.listen(PORT, HOST, () => {
   if (LOCAL) {
     console.log(`\nTeXTogether local compiler is running at http://127.0.0.1:${PORT}`);
-    console.log('In TeXTogether, open ☰ Menu and turn on "Compile on this computer". Keep this window open while you work; close it (Ctrl+C) to stop.\n');
+    console.log('In TeXTogether, open Settings and turn on "Compile on this computer". Keep this window open while you work; close it (Ctrl+C) to stop.\n');
   } else console.log(`TeXTogether compiler listening on :${PORT} (data in ${DATA}, ${MAX_PARALLEL} parallel)`);
 });
