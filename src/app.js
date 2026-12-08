@@ -1873,7 +1873,8 @@ async function compileVia(base, mode) {
       sent.add(e.hash);
       fd.append('blob', new Blob([e.bytes || await getBytes(e.F)]), e.hash);
     }
-    $('#compiling').textContent = sent.size ? `Uploading ${sent.size} changed file${sent.size > 1 ? 's' : ''}…` : 'Compiling…';
+    // sending to this computer is instant, and there is no "upload finished" signal for it, so say what it is really doing
+    $('#compiling').textContent = sent.size && base !== localUrl() ? `Uploading ${sent.size} changed file${sent.size > 1 ? 's' : ''}…` : 'Compiling…';
     const res = await serverFetch('/compile', { method: 'POST', body: fd, headers: { 'X-Project-Id': P.pid },
       // only the remote server gets the upload-progress request; this computer's compiler gets a plain fetch (browsers are strict about pages talking to 127.0.0.1)
       ...(base === localUrl() ? {} : { onUploaded: () => { $('#compiling').textContent = 'Compiling…'; } }) }, base);
