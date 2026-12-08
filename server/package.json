@@ -4,7 +4,8 @@
   "type": "module",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "local": "node server.js --local"
   },
   "dependencies": {
     "busboy": "^1.6.0",

@@ -1035,13 +1035,14 @@ function updateStatus() {
     return P.files.get(P.meta?.mainFile);
   })() : null;
   if (target) bits.push(`<span class="muted" title="The open file is compiled when it has its own \\documentclass; otherwise the main file is.">compiles: ${esc(target.name)}</span>`);
-  if (compilerUrl()) {
+  if (useLocal() || compilerUrl()) {
     const t = P.lastTiming;
-    bits.push(`<span class="muted">compiler: own server${t ? ` · <span title="${esc(`Total ${t.total} s: preparing and uploading ${t.upload} s, LaTeX ${t.tex} s, downloading the PDF ${t.pdf} s.${t.cached ? ' The preamble (packages) was loaded from the cache.' : ' Tip: the server caches the preamble (\\usepackage lines) after it stays the same for two compiles, which makes later compiles faster.'}`)}">last compile ${t.total} s${t.cached ? ' ⚡' : ''}</span>` : ''}</span>`);
+    const where = useLocal() ? 'this computer' : 'own server';
+    bits.push(`<span class="muted">compiler: <button class="link" id="compiler-switch" title="${useLocal() ? 'Compiling on this computer. Click to compile on the server instead.' : 'Click to compile on this computer instead (faster, needs the local compiler running)'}">${where}</button>${t ? ` · <span title="${esc(`Total ${t.total} s: preparing and uploading ${t.upload} s, LaTeX ${t.tex} s, downloading the PDF ${t.pdf} s.${t.cached ? ' The preamble (packages) was loaded from the cache.' : ' Tip: the server caches the preamble (\\usepackage lines) after it stays the same for two compiles, which makes later compiles faster.'}`)}">last compile ${t.total} s${t.cached ? ' ⚡' : ''}${useLocal() && !t.local ? ' (on the server: this computer\'s compiler was not running)' : ''}</span>` : ''}</span>`);
   }
   else if (P.compileMode === 'form') bits.push('<span class="muted">compiler: texlive.net (basic mode)</span>');
   else bits.push('<span class="muted">compiler: texlive.net</span>');
-  $('#sync-to-pdf').classList.toggle('hidden', !compilerUrl() || !P.view);
+  $('#sync-to-pdf').classList.toggle('hidden', !(useLocal() || compilerUrl()) || !P.view);
   $('#statusbar').innerHTML = bits.join(' · ');
 }
 
@@ -1635,7 +1636,7 @@ async function compile(mode = 'view') { // 'view' | 'download' | 'log'
   compiling = true;
   $('#compiling').classList.remove('hidden');
   try {
-    if (compilerUrl()) { await compileOnServer(mode); return; }
+    if (useLocal() || compilerUrl()) { await compileOnServer(mode); return; }
     let built;
     let size = 0;
     for (const scale of [1, 0.7, 0.5, 0.35, 0.25]) {
@@ -1686,16 +1687,38 @@ async function compile(mode = 'view') { // 'view' | 'download' | 'log'
 
 // ---------- Own compile server (see server/) ----------
 const compilerUrl = () => (localStorage.getItem('tt-compiler') ?? window.COMPILER_URL ?? '').trim().replace(/\/+$/, '');
-async function serverFetch(pathname, opts = {}) {
+// "Compile on this computer": the same compile server, run on your own computer (server/start-local); only compiling goes there
+const localUrl = () => (localStorage.getItem('tt-local-url') || 'http://127.0.0.1:4790').trim().replace(/\/+$/, '');
+const useLocal = () => !!settings.localCompile;
+const LOCAL_DOWN = 'The compiler on this computer is not running. Start it (☰ Menu → Compile on this computer → how to set it up), or turn that option off.';
+async function serverFetch(pathname, opts = {}, base = compilerUrl()) {
   const token = await user.getIdToken();
-  const res = await fetch(`${compilerUrl()}${pathname}`, { ...opts, headers: { Authorization: `Bearer ${token}`, ...(opts.headers || {}) } });
+  let res;
+  try {
+    res = await fetch(`${base}${pathname}`, { ...opts, headers: { Authorization: `Bearer ${token}`, ...(opts.headers || {}) } });
+  } catch (e) {
+    const err = new Error(base === localUrl() ? LOCAL_DOWN : `Cannot reach the compile server (${e.message})`);
+    err.network = true;
+    throw err;
+  }
   if (!res.ok && res.status !== 409) {
     const j = await res.json().catch(() => ({}));
-    throw new Error(`Compile server: ${j.error || res.statusText || res.status}`);
+    throw new Error(`${base === localUrl() ? 'Compiler on this computer' : 'Compile server'}: ${j.error || res.statusText || res.status}`);
   }
   return res;
 }
 async function compileOnServer(mode) {
+  if (!useLocal()) return compileVia(compilerUrl(), mode);
+  try {
+    return await compileVia(localUrl(), mode);
+  } catch (e) {
+    if (!e.network || !compilerUrl()) throw e;
+    if (!compileOnServer.warned) toast('The compiler on this computer is not running, so this was compiled on the server. Start it, or turn off "Compile on this computer" in ☰ Menu.', 7000);
+    compileOnServer.warned = true;
+    return compileVia(compilerUrl(), mode);
+  }
+}
+async function compileVia(base, mode) {
   const t0 = performance.now();
   const files = [...P.files.values()].filter((F) => !F.folder);
   const main = compileTarget();
@@ -1708,7 +1731,7 @@ async function compileOnServer(mode) {
     else { const bytes = enc8.encode(F.ytext.toString()); entries.push({ F, path: F.name, hash: await sha256(bytes), bytes }); }
   }
   const manifest = { projectId: P.pid, main: main.name, engine: P.meta?.engine || 'pdflatex', files: entries.map((e) => ({ path: e.path, hash: e.hash })) };
-  let missing = (await (await serverFetch('/missing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hashes: [...new Set(entries.map((e) => e.hash))] }) })).json()).missing;
+  let missing = (await (await serverFetch('/missing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hashes: [...new Set(entries.map((e) => e.hash))] }) }, base)).json()).missing;
   let result;
   for (let attempt = 0; attempt < 2; attempt++) {
     const fd = new FormData();
@@ -1720,7 +1743,7 @@ async function compileOnServer(mode) {
       fd.append('blob', new Blob([e.bytes || await getBytes(e.F)]), e.hash);
     }
     if (sent.size) $('#compiling').textContent = `Uploading ${sent.size} file(s)…`;
-    const res = await serverFetch('/compile', { method: 'POST', body: fd, headers: { 'X-Project-Id': P.pid } });
+    const res = await serverFetch('/compile', { method: 'POST', body: fd, headers: { 'X-Project-Id': P.pid } }, base);
     $('#compiling').textContent = 'Compiling…';
     if (res.status === 409) { missing = (await res.json()).missing; continue; }
     result = await res.json();
@@ -1729,11 +1752,12 @@ async function compileOnServer(mode) {
   if (!result) throw new Error('Compile server could not get all files');
   P.compileMode = 'server';
   P.lastBuild = result.build;
+  P.buildBase = base;
   const tDone = performance.now();
   setLog(result.log, result.status === 'failure');
   let tPdf = tDone;
   if (result.build) {
-    const pdf = await (await fetch(`${compilerUrl()}/build/${result.build}.pdf`)).blob();
+    const pdf = await (await fetch(`${base}/build/${result.build}.pdf`)).blob();
     tPdf = performance.now();
     if (mode === 'download') downloadBlob(pdf, `${safeName(P.meta.name)}.pdf`);
     else if (mode !== 'log') await showPdf(pdf);
@@ -1741,18 +1765,18 @@ async function compileOnServer(mode) {
   }
   const sec = (ms) => (Math.max(0, ms) / 1000).toFixed(1);
   const tex = result.ms || 0;
-  P.lastTiming = { total: sec(tPdf - t0), tex: sec(tex), upload: sec(tDone - t0 - tex), pdf: sec(tPdf - tDone), cached: !!result.cachedPreamble };
+  P.lastTiming = { total: sec(tPdf - t0), tex: sec(tex), upload: sec(tDone - t0 - tex), pdf: sec(tPdf - tDone), cached: !!result.cachedPreamble, local: base === localUrl() };
   updateStatus();
   if (mode === 'log') showPdfTab('log');
 }
 
 // SyncTeX: source → PDF (button) and PDF → source (double-click the PDF)
 async function syncToPdf() {
-  if (!compilerUrl() || !P?.view || !P.lastBuild) return toast('Compile first (needs your own compile server).');
+  if (!P?.buildBase || !P?.view || !P.lastBuild) return toast('Compile first (needs your own compile server).');
   const F = P.files.get(P.active);
   const line = P.view.state.doc.lineAt(P.view.state.selection.main.head).number;
   try {
-    const { boxes = [] } = await (await serverFetch('/synctex', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId: P.pid, dir: 'view', file: F.name, line }) })).json();
+    const { boxes = [] } = await (await serverFetch('/synctex', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId: P.pid, dir: 'view', file: F.name, line }) }, P.buildBase)).json();
     if (!boxes.length) return toast('No matching place in the PDF for this line.');
     showPdfTab('pdf');
     const b = boxes[0];
@@ -1761,9 +1785,9 @@ async function syncToPdf() {
   } catch (e) { toast(e.message); }
 }
 async function syncToSource(page, x, y) {
-  if (!compilerUrl() || !P?.lastBuild) return;
+  if (!P?.buildBase || !P?.lastBuild) return;
   try {
-    const r = await (await serverFetch('/synctex', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId: P.pid, dir: 'edit', page, x, y }) })).json();
+    const r = await (await serverFetch('/synctex', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId: P.pid, dir: 'edit', page, x, y }) }, P.buildBase)).json();
     if (!r.file) return;
     const F = [...P.files.values()].find((G) => G.name === r.file);
     if (!F) return;
@@ -1806,6 +1830,26 @@ function submitForm(parts, mode) {
 const pdfView = new PdfView($('#pdfview'), (n, total) => { $('#pdf-page').textContent = `${n} / ${total}`; });
 pdfView.onDblClick = (page, x, y) => syncToSource(page, x, y);
 $('#sync-to-pdf').onclick = () => syncToPdf();
+$('#statusbar').addEventListener('click', (e) => { if (e.target.closest('#compiler-switch')) setLocalCompile(!useLocal()); });
+async function localHealth() {
+  try {
+    const ctl = new AbortController();
+    setTimeout(() => ctl.abort(), 3000);
+    const j = await (await fetch(`${localUrl()}/health`, { signal: ctl.signal })).json();
+    return j.ok ? j : null;
+  } catch { return null; }
+}
+async function setLocalCompile(on) {
+  settings.localCompile = on;
+  saveSettings();
+  compileOnServer.warned = false;
+  if (P) { P.lastBuild = null; P.buildBase = null; P.lastTiming = null; updateStatus(); }
+  if (P?.panel === 'settings') renderPanel();
+  if (!on) return toast(compilerUrl() ? 'Compiling on the server again.' : 'Compiling with the free public compiler again.');
+  const h = await localHealth();
+  if (h) toast(`Compiling on this computer${h.tex ? ` (${h.tex.replace(/^This is /, '')})` : ''}.`);
+  else { toast(LOCAL_DOWN, 7000); openPanel('settings'); }
+}
 $('#zoom-in').onclick = () => pdfView.setZoom(pdfView.zoom * 1.2);
 $('#zoom-out').onclick = () => pdfView.setZoom(pdfView.zoom / 1.2);
 $('#zoom-fit').onclick = () => pdfView.setZoom(1);
@@ -2063,6 +2107,7 @@ function paletteCommands() {
   const ro = P.readOnly;
   return [
     { label: 'Compile', key: 'Ctrl+S', run: () => compile() },
+    { label: useLocal() ? 'Compile on the server (turn off compiling on this computer)' : 'Compile on this computer (faster)', run: () => setLocalCompile(!useLocal()) },
     { label: 'Show or hide the file tree', key: 'Ctrl+B', run: () => toggleFiles() },
     { label: 'Show or hide the PDF', key: 'Ctrl+Alt+B', run: () => togglePdf() },
     { label: 'Show or hide the outline', run: () => { if (layout.noFiles) toggleFiles(true); $('#outline-head').click(); } },
@@ -2539,6 +2584,18 @@ function renderSettings(body) {
     <label class="chk"><input type="checkbox" id="set-auto" ${settings.auto ? 'checked' : ''}> Auto-compile while typing</label>
     <label class="field col-field">Compile server <input type="text" id="set-server" placeholder="empty = free texlive.net" value="${esc(compilerUrl())}"></label>
     <p class="muted small" id="server-status"></p>
+    <label class="chk"><input type="checkbox" id="set-local" ${useLocal() ? 'checked' : ''}> ⚡ Compile on this computer (faster)</label>
+    <p class="muted small" id="local-status">${useLocal() ? 'Checking…' : 'Uses your computer\'s LaTeX for compiling. Editing, comments and everything else stay online, and others are not affected.'}</p>
+    <details class="small local-help"><summary>How to set it up (one time)</summary>
+      <ol>
+        <li>Install <b>LaTeX</b>: <a href="https://tug.org/texlive/" target="_blank" rel="noopener">TeX Live</a> (Windows/Linux), <a href="https://tug.org/mactex/" target="_blank" rel="noopener">MacTeX</a> (Mac) or <a href="https://miktex.org/" target="_blank" rel="noopener">MiKTeX</a> (then also <a href="https://strawberryperl.com/" target="_blank" rel="noopener">Strawberry Perl</a>). Skip this if you already compile LaTeX on this computer.</li>
+        <li>Install <a href="https://nodejs.org/" target="_blank" rel="noopener">Node.js</a> (LTS).</li>
+        <li><a href="https://github.com/Soumik969/latex_sim/archive/refs/heads/main.zip">Download TeXTogether</a> and unzip it.</li>
+        <li>In the <code>server</code> folder, double-click <b>start-local.cmd</b> (Windows) or <b>start-local.command</b> (Mac; right-click → Open the first time). On Linux run <code>./start-local.sh</code>. Keep that window open while you work.</li>
+        <li>Tick the box above. If the browser asks to let this site use apps on this device, choose <b>Allow</b>.</li>
+      </ol>
+      <p>Next time, only step 4. Without it running, compiles go to the server as usual.</p>
+    </details>
     <h4>Editor</h4>
     <label class="field">Theme <select id="set-theme"><option value="light">Light</option><option value="dark" ${settings.theme === 'dark' ? 'selected' : ''}>Dark</option></select></label>
     <label class="field">Font size <select id="set-font">${[12, 13, 14, 15, 16, 18, 20].map((s) => `<option ${s === settings.fontSize ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
@@ -2589,6 +2646,12 @@ function renderSettings(body) {
     checkServer();
   };
   checkServer();
+  $('#set-local').onchange = (e) => setLocalCompile(e.target.checked);
+  if (useLocal()) localHealth().then((h) => {
+    const el = $('#local-status');
+    if (!el) return;
+    el.textContent = h ? `✓ Running on this computer${h.tex ? `: ${h.tex.replace(/^This is /, '')}` : ''}.` : '✗ Not found on this computer. Start it (see below). If it is running, allow this site to use apps on this device (icon at the left of the address bar).';
+  });
   $('#set-theme').onchange = (e) => { settings.theme = e.target.value; saveSettings(); document.body.classList.toggle('dark', settings.theme === 'dark'); reconfigureEditor(); };
   $('#set-font').onchange = (e) => { settings.fontSize = +e.target.value; saveSettings(); reconfigureEditor(); };
   $('#set-keys').onchange = (e) => { settings.keys = e.target.value; saveSettings(); reconfigureEditor(); };

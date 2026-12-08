@@ -376,3 +376,9 @@ kbd { background: var(--hover); border: 1px solid var(--border); border-radius: 
 .linkLayer { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .linkLayer a { position: absolute; pointer-events: auto; cursor: pointer; border-radius: 2px; }
 .linkLayer a:hover { background: #138a4b22; outline: 1px solid #138a4b66; }
+
+.local-help { margin: 2px 0 6px; }
+.local-help summary { cursor: pointer; color: var(--accent); }
+.local-help ol { padding-left: 18px; margin: 6px 0; display: flex; flex-direction: column; gap: 4px; }
+.local-help p { margin: 4px 0; }
+#compiler-switch { font-size: inherit; padding: 0; }

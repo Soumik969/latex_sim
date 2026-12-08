@@ -63,6 +63,18 @@ The same `docker compose` command works on any Linux machine with a public IP, s
 
 **Speed:** the free AMD shape (VM.Standard.E2.1.Micro) has only **1/8 of a CPU** sustained and 1 GB RAM, so compiles are several times slower than on a laptop. The free **A1.Flex** (ARM, up to 4 CPUs and 24 GB) is far faster. It is often "out of capacity": try again at another time of day, or in another availability domain. Upgrading the account to *Pay As You Go* usually gives access to A1 capacity, and Always Free resources stay free (set a budget alert to be safe). To move to a new VM: set it up as above, then change `COMPILER_URL` in `firebase-config.js` to the new address, push, and copy `server/.env` (email settings) across.
 
+## Compile on your own computer (fastest)
+
+Anyone can run this compiler on their own laptop and turn on **☰ Menu → Compile on this computer** in the website. Only compiling moves to the laptop: editing, comments, sharing and emails stay online, and other people are not affected. If the laptop's compiler isn't running, compiles go to the normal server automatically.
+
+1. Install LaTeX: TeX Live (Windows/Linux), MacTeX (Mac), or MiKTeX plus [Strawberry Perl](https://strawberryperl.com/) (latexmk needs Perl). Skip if LaTeX already works on the laptop.
+2. Install [Node.js](https://nodejs.org/) (LTS).
+3. [Download this repository](https://github.com/Soumik969/latex_sim/archive/refs/heads/main.zip) and unzip it (or `git clone`).
+4. In the `server` folder, double-click **`start-local.cmd`** (Windows) or **`start-local.command`** (Mac; right-click → Open the first time), or run `./start-local.sh` / `npm install && npm run local`. Keep the window open.
+5. In the website, ☰ Menu → tick **Compile on this computer**. If the browser asks whether the site may use apps on this device, choose **Allow**. The status bar then says *compiler: this computer*; click it to switch back and forth.
+
+Local mode (`--local`) listens only on `127.0.0.1:4790`, accepts requests only from the TeXTogether website, still checks the user's sign-in and project membership, sends no email, and keeps its files in `~/.textogether-compiler`. Set `PORT`, `FIREBASE_PROJECT_ID`, `ALLOWED_ORIGINS` or `DATA_DIR` to change the defaults; in the website, `localStorage['tt-local-url']` changes the address it looks for.
+
 ## Invitation emails (optional)
 When someone clicks **Share → Add & invite**, the server can email the invitation directly, with an **Open project** button.
 It only emails people who were just added to that project, so it can't be used to send mail to anyone else.

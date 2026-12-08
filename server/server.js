@@ -14,6 +14,17 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import nodemailer from 'nodemailer';
 
 const env = process.env;
+// Local mode (`npm run local`): run on your own computer for fast compiles. Listens only on this
+// computer (127.0.0.1), for the TeXTogether website, and still checks the user's sign-in and project membership.
+const LOCAL = process.argv.includes('--local') || env.LOCAL === '1';
+const IS_WIN = process.platform === 'win32';
+if (LOCAL) {
+  env.PORT ||= '4790';
+  env.FIREBASE_PROJECT_ID ||= 'my-latex969';
+  env.ALLOWED_ORIGINS ||= 'https://soumik969.github.io,http://localhost:8080';
+  env.DATA_DIR ||= path.join(os.homedir(), '.textogether-compiler');
+}
+const HOST = env.HOST || (LOCAL ? '127.0.0.1' : undefined);
 const PORT = Number(env.PORT || 8080);
 const PROJECT_ID = env.FIREBASE_PROJECT_ID || '';
 const AUTH_DISABLED = env.AUTH_DISABLED === '1'; // local testing only
@@ -29,7 +40,7 @@ const MAX_PARALLEL = Number(env.MAX_PARALLEL || Math.max(1, os.cpus().length));
 const SITE_URL = (env.SITE_URL || 'https://soumik969.github.io/latex_sim/').replace(/\/?$/, '/');
 const FIRESTORE = env.FIRESTORE_URL || 'https://firestore.googleapis.com'; // the emulator URL when testing
 const MAIL_FROM = env.MAIL_FROM || env.SMTP_USER || '';
-const mailer = env.MAIL_TEST_DIR
+const mailer = LOCAL ? null : env.MAIL_TEST_DIR
   ? nodemailer.createTransport({ streamTransport: true, buffer: true })
   : env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS
     ? nodemailer.createTransport({ host: env.SMTP_HOST, port: Number(env.SMTP_PORT || 587), secure: Number(env.SMTP_PORT) === 465, auth: { user: env.SMTP_USER, pass: env.SMTP_PASS } })
@@ -77,6 +88,8 @@ function cors(req, res) {
   res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Project-Id');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Max-Age', '86400');
+  // Chrome asks before a website may talk to a program on this computer; this header says the program agrees
+  if (req.headers['access-control-request-private-network'] === 'true') res.setHeader('Access-Control-Allow-Private-Network', 'true');
 }
 function sendJson(res, status, obj) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -164,22 +177,31 @@ async function buildFormat(dir, main, name) {
 
 function run(cmd, args, cwd, timeout = TIMEOUT) {
   return new Promise((resolve) => {
+    const texEnv = {
+      TEXMFOUTPUT: cwd,
+      openin_any: 'p', openout_any: 'p', // TeX may not read/write outside the project folder
+      shell_escape: 'p', // only TeX Live's safe list of programs
+      max_print_line: '10000',
+    };
     const child = spawn(cmd, args, {
       cwd,
-      env: {
-        PATH: env.PATH, HOME: cwd, TEXMFOUTPUT: cwd,
-        openin_any: 'p', openout_any: 'p', // TeX may not read/write outside the project folder
-        shell_escape: 'p', // only TeX Live's safe list of programs
-        max_print_line: '10000',
-      },
+      // on a server: a minimal environment; on your own computer: your normal one (Windows and MiKTeX need it, and font caches are shared)
+      env: LOCAL || IS_WIN ? { ...env, ...texEnv } : { PATH: env.PATH, HOME: cwd, ...texEnv },
       stdio: ['ignore', 'pipe', 'pipe'],
-      detached: true,
+      detached: !IS_WIN,
+      windowsHide: true,
     });
     let out = '';
     const add = (d) => { if (out.length < 2e6) out += d; };
     child.stdout.on('data', add);
     child.stderr.on('data', add);
-    const timer = setTimeout(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* gone */ } out += '\n[compile timed out]\n'; }, timeout);
+    const timer = setTimeout(() => {
+      try {
+        if (IS_WIN) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
+        else process.kill(-child.pid, 'SIGKILL');
+      } catch { /* gone */ }
+      out += '\n[compile timed out]\n';
+    }, timeout);
     child.on('close', (code) => { clearTimeout(timer); resolve({ code, out }); });
     child.on('error', (e) => { clearTimeout(timer); resolve({ code: -1, out: String(e) }); });
   });
@@ -501,7 +523,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
   const url = new URL(req.url, 'http://x');
   try {
-    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/health')) return sendJson(res, 200, { ok: true, service: 'textogether-compiler', engines: Object.keys(ENGINES), maxFileMB: MAX_FILE / 1048576, mail: !!mailer });
+    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/health')) return sendJson(res, 200, { ok: true, service: 'textogether-compiler', engines: Object.keys(ENGINES), maxFileMB: MAX_FILE / 1048576, mail: !!mailer, local: LOCAL, tex: texVersion });
     if (req.method === 'POST' && url.pathname === '/missing') return await handleMissing(req, res);
     if (req.method === 'POST' && url.pathname === '/compile') return await handleCompile(req, res);
     if (req.method === 'POST' && url.pathname === '/synctex') return await handleSynctex(req, res);
@@ -516,4 +538,20 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.requestTimeout = 10 * 60e3;
-server.listen(PORT, () => console.log(`TeXTogether compiler listening on :${PORT} (data in ${DATA}, ${MAX_PARALLEL} parallel)`));
+// which TeX is installed (shown in the website's menu); in local mode, explain clearly what is missing
+let texVersion = '';
+(async () => {
+  const v = await run('pdftex', ['--version'], os.tmpdir(), 20000);
+  texVersion = v.code === 0 ? v.out.split('\n')[0].trim() : '';
+  if (!LOCAL) return;
+  const mk = await run('latexmk', ['-v'], os.tmpdir(), 20000);
+  if (!texVersion) console.error('\n✗ LaTeX was not found. Install TeX Live (https://tug.org/texlive/) or MiKTeX (https://miktex.org/), or MacTeX on a Mac, then run this again.\n');
+  else if (mk.code !== 0) console.error(`\n✗ latexmk does not run: ${mk.out.trim().split('\n').slice(-1)[0] || 'not found'}\n  latexmk needs Perl. TeX Live and MacTeX include it; with MiKTeX install Strawberry Perl (https://strawberryperl.com/) and restart.\n`);
+  else console.log(`✓ Found ${texVersion}`);
+})();
+server.listen(PORT, HOST, () => {
+  if (LOCAL) {
+    console.log(`\nTeXTogether local compiler is running at http://127.0.0.1:${PORT}`);
+    console.log('In TeXTogether, open ☰ Menu and turn on "Compile on this computer". Keep this window open while you work; close it (Ctrl+C) to stop.\n');
+  } else console.log(`TeXTogether compiler listening on :${PORT} (data in ${DATA}, ${MAX_PARALLEL} parallel)`);
+});

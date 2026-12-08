@@ -83,6 +83,8 @@ Site: `https://soumik969.github.io/latex_sim/`
 The free public compiler accepts about **1 MB per compile**. For big theses, many images or large PDF figures, run your own compile server ([`server/`](server/README.md)). It has no practical size limit, recompiles faster (only changed files are uploaded), and adds **SyncTeX** (Show in PDF → / double-click the PDF to jump to the source).
 Deploy it on Google Cloud Run in your Firebase project (about $0.50/month) or free on an Oracle Cloud VM. Then set `window.COMPILER_URL` in `firebase-config.js`.
 
+**Compile on your own laptop:** turn on *☰ Menu → Compile on this computer* and run the same compiler locally (double-click `server/start-local.cmd` on Windows or `start-local.command` on a Mac; see [server/README.md](server/README.md#compile-on-your-own-computer-fastest)). Only compiling moves to your computer; everything else stays online, and if it isn't running, compiles go to the server as usual.
+
 Large files are stored in pieces in Firestore, so uploads of up to **50 MB per file** work with either compiler.
 
 ## Limits of the free setup (good to know)
