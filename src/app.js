@@ -1108,7 +1108,7 @@ function mountEditor(F) {
 
 function compileDetails(t) {
   const lines = [`Total ${t.total} s: preparing and uploading ${t.upload} s, LaTeX ${t.tex} s, downloading the PDF ${t.pdf} s.`];
-  if (useLocal() && !t.local) lines.unshift("This was compiled on the server, because this computer's compiler was not running.");
+  if (useLocal() && !t.local) lines.unshift(`This was compiled on the server, because the browser could not reach the compiler on this computer${t.fellBack ? ` (${t.fellBack})` : ''}. On your computer it is usually several times faster.`);
   const secs = (rule) => (t.steps || []).filter((x) => x.rule === rule).map((x) => `${x.s} s`);
   const times = (n) => (n === 1 ? 'once' : `${n} times`);
   if (t.runs != null) {
@@ -1138,7 +1138,7 @@ function updateStatus() {
   }
   // last compile: right after the position, so it isn't cut off when the editor is narrow; click (or hover) for details
   const lt = (useLocal() || compilerUrl()) ? P.lastTiming : null;
-  if (lt) bits.push(`<span class="compile-info${lt.runs >= 3 ? ' warn-runs' : ''}" role="button" tabindex="0" title="${esc(compileDetails(lt))}">last compile ${lt.total} s${lt.cached ? ' ⚡' : ''}${lt.runs === 0 ? ' (no changes)' : lt.runs >= 3 ? ` · LaTeX ran ${lt.runs}×` : ''}${useLocal() && !lt.local ? ' (on the server)' : ''}</span>`);
+  if (lt) bits.push(`<span class="compile-info${lt.runs >= 3 ? ' warn-runs' : ''}" role="button" tabindex="0" title="${esc(compileDetails(lt))}">last compile ${lt.total} s${lt.cached ? ' ⚡' : ''}${lt.runs === 0 ? ' (no changes)' : lt.runs >= 3 ? ` · LaTeX ran ${lt.runs}×` : ''}${useLocal() && !lt.local ? ' <b class="fell-back">⚠ on server</b>' : ''}</span>`);
   if (P.readOnly) bits.push('<span class="pill">Read-only</span>');
   if (P.meta?.track) bits.push('<span class="pill track">Track changes ON</span>');
   const target = P.files.size ? (() => {
@@ -1828,6 +1828,7 @@ async function serverFetch(pathname, opts = {}, base = compilerUrl()) {
   } catch (e) {
     const err = new Error(base === localUrl() ? LOCAL_DOWN : `Cannot reach the compile server (${e.message})`);
     err.network = true;
+    err.why = `${pathname}: ${e.message}`;
     throw err;
   }
   if (!res.ok && res.status !== 409) {
@@ -1842,9 +1843,10 @@ async function compileOnServer(mode) {
     return await compileVia(localUrl(), mode);
   } catch (e) {
     if (!e.network || !compilerUrl()) throw e;
-    if (!compileOnServer.warned) toast('The compiler on this computer is not running, so this was compiled on the server. Start it, or turn off "Compile on this computer" in ☰ Menu.', 7000);
-    compileOnServer.warned = true;
-    return compileVia(compilerUrl(), mode);
+    // never silent: a fallback to the (much slower) server is shown every time, with the reason
+    toast(`Could not reach the compiler on this computer (${e.why || e.message}), so this is being compiled on the server, which is much slower. Check that the compiler window is open, or turn off "Compile on this computer" in ☰ Menu.`, 9000);
+    await compileVia(compilerUrl(), mode);
+    if (P.lastTiming) { P.lastTiming.fellBack = e.why || e.message; updateStatus(); }
   }
 }
 async function compileVia(base, mode) {
@@ -1872,7 +1874,9 @@ async function compileVia(base, mode) {
       fd.append('blob', new Blob([e.bytes || await getBytes(e.F)]), e.hash);
     }
     $('#compiling').textContent = sent.size ? `Uploading ${sent.size} changed file${sent.size > 1 ? 's' : ''}…` : 'Compiling…';
-    const res = await serverFetch('/compile', { method: 'POST', body: fd, headers: { 'X-Project-Id': P.pid }, onUploaded: () => { $('#compiling').textContent = 'Compiling…'; } }, base);
+    const res = await serverFetch('/compile', { method: 'POST', body: fd, headers: { 'X-Project-Id': P.pid },
+      // only the remote server gets the upload-progress request; this computer's compiler gets a plain fetch (browsers are strict about pages talking to 127.0.0.1)
+      ...(base === localUrl() ? {} : { onUploaded: () => { $('#compiling').textContent = 'Compiling…'; } }) }, base);
     if (res.status === 409) { missing = (await res.json()).missing; continue; }
     result = await res.json();
     break;
