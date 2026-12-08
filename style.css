@@ -7,7 +7,7 @@
   --accent: #5b4fe9; --accent-d: #4a3fd6; --accent-l: #efedfe; --accent-ring: #5b4fe94d;
   --grad: linear-gradient(135deg, #6366f1 0%, #8b5cf6 55%, #c026d3 100%);
   --ok: #16a34a; --warn: #d97706; --err: #e5484d;
-  --active-line: #f7f6ff; --selection: #dcd8ff; --match: #ebe8ff; --search: #fde68a99; --search-ring: #f59e0b;
+  --active-line: #5b4fe90a; --selection: #b7aeffb3; --match: #5b4fe926; --search: #fde68a99; --search-ring: #f59e0b;
   --pdfbg: #ebebf2;
   --shadow-sm: 0 1px 2px #1018280d; --shadow: 0 1px 3px #10182814, 0 1px 2px #1018280a; --shadow-lg: 0 12px 32px -8px #1018282e, 0 4px 8px -4px #10182814;
   --r: 8px; --r-lg: 14px;
@@ -18,7 +18,7 @@ body.dark {
   --bg: #0c0c10; --panel: #141419; --panel2: #111116; --text: #ececf1; --muted: #9a9aab; --gutter: #55556a;
   --border: #23232c; --border2: #31313d; --hover: #1d1d25; --input: #0f0f14;
   --accent: #8f86ff; --accent-d: #a39cff; --accent-l: #221f43; --accent-ring: #8f86ff55;
-  --active-line: #18181f; --selection: #3a3570; --match: #2a2750; --search: #a1620755; --search-ring: #d97706;
+  --active-line: #ffffff08; --selection: #6d63f266; --match: #8f86ff33; --search: #a1620755; --search-ring: #d97706;
   --pdfbg: #0a0a0d;
   --shadow-sm: 0 1px 2px #0006; --shadow: 0 1px 3px #0008; --shadow-lg: 0 16px 40px -8px #000c, 0 4px 10px -4px #0008;
   --top: #000; --top2: #1d1d25; --top3: #2a2a35; --accent-l2: #2d2960;
@@ -353,7 +353,7 @@ table.wc td:last-child { text-align: right; }
 .toast {
   position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 10;
   background: #17171c; color: #fff; padding: 11px 18px; border-radius: 12px; max-width: 90vw; box-shadow: var(--shadow-lg); font-weight: 500;
-  animation: toastin .18s ease-out;
+  animation: toastin .18s ease-out; white-space: pre-line; cursor: pointer;
 }
 body.dark .toast { background: #26262f; border: 1px solid var(--border2); }
 @keyframes toastin { from { opacity: 0; transform: translate(-50%, 8px); } }
@@ -540,3 +540,18 @@ body.resizing iframe, body.resizing-h iframe, body.resizing .pdfview { pointer-e
 .warn-runs { color: #b26a00; }
 body.dark .warn-runs { color: #f0b44c; }
 .compiling::after{content:attr(data-secs);font-variant-numeric:tabular-nums}
+
+/* status bar: compile details */
+.compile-info { cursor: pointer; border-bottom: 1px dotted currentColor; }
+.compile-info:hover { color: var(--text); }
+
+/* editor's own panels (search, go to line, Vim): not the page-wide form styles */
+.cm-panels { font-family: var(--font); font-size: 13px; }
+.cm-panel.cm-search { padding: 8px 10px 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cm-panel.cm-search br { flex-basis: 100%; height: 0; content: ""; }
+.cm-panels input.cm-textfield, .cm-panels input:not([type=checkbox]) { width: auto; min-width: 150px; padding: 4px 9px; font-size: 13px; border-radius: 6px; margin: 0; }
+.cm-panels .cm-button { background: var(--panel); background-image: none; border: 1px solid var(--border2); border-radius: 6px; color: var(--text); padding: 3px 10px; font-size: 12.5px; margin: 0; box-shadow: none; text-transform: none; }
+.cm-panels .cm-button:hover { background: var(--hover); }
+.cm-panels label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12.5px; margin: 0 2px; }
+.cm-panel.cm-search [name=close] { box-shadow: none; border: 0; background: transparent; color: var(--muted); font-size: 18px; padding: 0 6px; top: 6px; right: 6px; }
+.cm-panel.cm-search [name=close]:hover { color: var(--text); background: var(--hover); }

@@ -50,6 +50,7 @@ function toast(msg, ms = 4000) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.add('hidden'), ms);
 }
+$('#toast').addEventListener('click', () => { clearTimeout(toastTimer); $('#toast').classList.add('hidden'); });
 function show(name) {
   for (const v of document.querySelectorAll('.view')) v.classList.toggle('hidden', v.id !== `view-${name}`);
 }
@@ -1107,6 +1108,7 @@ function mountEditor(F) {
 
 function compileDetails(t) {
   const lines = [`Total ${t.total} s: preparing and uploading ${t.upload} s, LaTeX ${t.tex} s, downloading the PDF ${t.pdf} s.`];
+  if (useLocal() && !t.local) lines.unshift("This was compiled on the server, because this computer's compiler was not running.");
   const secs = (rule) => (t.steps || []).filter((x) => x.rule === rule).map((x) => `${x.s} s`);
   const times = (n) => (n === 1 ? 'once' : `${n} times`);
   if (t.runs != null) {
@@ -1134,6 +1136,9 @@ function updateStatus() {
     const line = P.view.state.doc.lineAt(pos);
     bits.push(`Line ${line.number}, Col ${pos - line.from + 1}`);
   }
+  // last compile: right after the position, so it isn't cut off when the editor is narrow; click (or hover) for details
+  const lt = (useLocal() || compilerUrl()) ? P.lastTiming : null;
+  if (lt) bits.push(`<span class="compile-info${lt.runs >= 3 ? ' warn-runs' : ''}" role="button" tabindex="0" title="${esc(compileDetails(lt))}">last compile ${lt.total} s${lt.cached ? ' ⚡' : ''}${lt.runs === 0 ? ' (no changes)' : lt.runs >= 3 ? ` · LaTeX ran ${lt.runs}×` : ''}${useLocal() && !lt.local ? ' (on the server)' : ''}</span>`);
   if (P.readOnly) bits.push('<span class="pill">Read-only</span>');
   if (P.meta?.track) bits.push('<span class="pill track">Track changes ON</span>');
   const target = P.files.size ? (() => {
@@ -1141,12 +1146,11 @@ function updateStatus() {
     if (P.view && A && A.fid !== P.meta?.mainFile && /\.tex$/i.test(A.name) && hasDocclass(P.view.state.doc.sliceString(0, 30000))) return A;
     return P.files.get(P.meta?.mainFile);
   })() : null;
-  if (target) bits.push(`<span class="muted" title="The open file is compiled when it has its own \\documentclass; otherwise the main file is.">compiles: ${esc(target.name)}</span>`);
   if (useLocal() || compilerUrl()) {
-    const t = P.lastTiming;
     const where = useLocal() ? 'this computer' : 'own server';
-    bits.push(`<span class="muted">compiler: <button class="link" id="compiler-switch" title="${useLocal() ? 'Compiling on this computer. Click to compile on the server instead.' : 'Click to compile on this computer instead (faster, needs the local compiler running)'}">${where}</button>${t ? ` · <span class="${t.runs >= 3 ? 'warn-runs' : ''}" title="${esc(compileDetails(t))}">last compile ${t.total} s${t.cached ? ' ⚡' : ''}${t.runs === 0 ? ' (no changes)' : t.runs >= 3 ? ` · LaTeX ran ${t.runs}×` : ''}${useLocal() && !t.local ? ' (on the server: this computer\'s compiler was not running)' : ''}</span>` : ''}</span>`);
+    bits.push(`<span class="muted">compiler: <button class="link" id="compiler-switch" title="${useLocal() ? 'Compiling on this computer. Click to compile on the server instead.' : 'Click to compile on this computer instead (faster, needs the local compiler running)'}">${where}</button></span>`);
   }
+  if (target) bits.push(`<span class="muted" title="The open file is compiled when it has its own \\documentclass; otherwise the main file is.">compiles: ${esc(target.name)}</span>`);
   $('#sync-to-pdf').classList.toggle('hidden', !(useLocal() || compilerUrl()) || !P.view);
   $('#statusbar').innerHTML = bits.join(' · ');
 }
@@ -1957,7 +1961,11 @@ function submitForm(parts, mode) {
 const pdfView = new PdfView($('#pdfview'), (n, total) => { $('#pdf-page').textContent = `${n} / ${total}`; });
 pdfView.onDblClick = (page, x, y) => syncToSource(page, x, y);
 $('#sync-to-pdf').onclick = () => syncToPdf();
-$('#statusbar').addEventListener('click', (e) => { if (e.target.closest('#compiler-switch')) setLocalCompile(!useLocal()); });
+$('#statusbar').addEventListener('click', (e) => {
+  if (e.target.closest('#compiler-switch')) setLocalCompile(!useLocal());
+  else if (e.target.closest('.compile-info') && P?.lastTiming) toast(compileDetails(P.lastTiming), 20000);
+});
+$('#statusbar').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.closest('.compile-info') && P?.lastTiming) toast(compileDetails(P.lastTiming), 20000); });
 async function localHealth() {
   try {
     const ctl = new AbortController();
