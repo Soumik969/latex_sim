@@ -196,6 +196,24 @@ const IMG_TEX = String.raw`\pdfoutput=1 \pdfminorversion=4 \pdfcompresslevel=9
 \shipout\box0 \end
 `;
 const imgModeCache = new Map(); // project folder -> { key, mode }
+
+// ---------- Fast preview ----------
+// Pictures become empty boxes of the same size (graphicx's draft mode), so LaTeX doesn't read them at
+// all; the layout, page numbers and references stay the same. The compiler's working copy of the main
+// file gets the switch right after \begin{document}, on the same line, so line numbers are unchanged
+// (errors, SyncTeX), and it works with the cached preamble, every engine and every latexmk.
+const DRAFT_TEX = '\\csname Gin@drafttrue\\endcsname{}'; // {} ends the command name even if letters follow
+function withDraft(buf) {
+  const text = buf.toString('latin1'); // byte for byte, whatever the file's encoding
+  const re = /\\begin\s*\{document\}/g;
+  for (let mm; (mm = re.exec(text));) {
+    const before = text.slice(text.lastIndexOf('\n', mm.index) + 1, mm.index);
+    if (/(^|[^\\])(\\\\)*%/.test(before)) continue; // commented out
+    const at = mm.index + mm[0].length;
+    return Buffer.from(text.slice(0, at) + DRAFT_TEX + text.slice(at), 'latin1');
+  }
+  return null;
+}
 async function imageMode(dir, engine, files) {
   if (IMG_OFF) return { why: 'turned off on this compiler' };
   if (engine !== 'pdflatex') return { why: `only works with pdfLaTeX (this project uses ${engine === 'xelatex' ? 'XeLaTeX' : 'LuaLaTeX'})` };
@@ -399,9 +417,16 @@ async function handleCompile(req, res) {
     const now = {};
     const im = await imageMode(dir, engine, files);
     const images = { fast: 0, preparing: 0, slow: 0, why: im.why };
+    let draft = false;
+    let draftNote;
     for (const f of files) {
       let src = path.join(BLOBS, f.hash);
       let key = f.hash;
+      let data = null;
+      if (m.draft === true && f.path === m.main) {
+        data = withDraft(await fsp.readFile(src));
+        if (data) { key = `${f.hash}:draft`; draft = true; } else draftNote = 'the main file has no \\begin{document}';
+      }
       if (/\.png$/i.test(f.path) && await slowPng(f.hash)) {
         images.slow++;
         const conv = path.join(IMGS, `${f.hash}.pdf`);
@@ -415,7 +440,7 @@ async function handleCompile(req, res) {
       const dest = path.join(dir, f.path);
       if (!dest.startsWith(dir + path.sep)) throw httpError(400, 'Bad path');
       await fsp.mkdir(path.dirname(dest), { recursive: true });
-      await fsp.copyFile(src, dest);
+      if (data) await fsp.writeFile(dest, data); else await fsp.copyFile(src, dest);
     }
     for (const p of Object.keys(prev)) if (!now[p]) await fsp.rm(path.join(dir, p), { force: true });
     await fsp.writeFile(manPath, JSON.stringify(now));
@@ -488,7 +513,7 @@ async function handleCompile(req, res) {
     const written = [...log.matchAll(/Output written on .*?\((\d+) pages?, (\d+) bytes\)/g)].pop();
     return {
       status: build ? (/^! |:\d+: /m.test(log) ? 'errors' : 'success') : 'failure', build, log, latexmk: r.out.slice(-4000), ms: Date.now() - t0, cachedPreamble: !!useFmt, cacheNote, runs, bibRuns, rerunBecause,
-      steps: steps.map((x) => ({ rule: x.rule, s: Math.round((x.s || 0) * 10) / 10 })), pages: written ? Number(written[1]) : undefined, pdfBytes: written ? Number(written[2]) : undefined, images,
+      steps: steps.map((x) => ({ rule: x.rule, s: Math.round((x.s || 0) * 10) / 10 })), pages: written ? Number(written[1]) : undefined, pdfBytes: written ? Number(written[2]) : undefined, images, draft, draftNote,
     };
   });
   sendJson(res, 200, result);

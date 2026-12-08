@@ -1126,9 +1126,27 @@ function compileDetails(t) {
     else lines.push(`Images: ${im.fast} PNG image${im.fast > 1 ? 's' : ''} loaded from a prepared copy (faster, same picture).`);
   }
   if (t.cacheNote) lines.push(`Preamble cache: ${t.cacheNote}.`);
+  if (t.draftNote) lines.push(`Fast preview could not be used: ${t.draftNote}.`);
+  if (t.draft) lines.push('⚡ Fast preview is on: pictures are shown as boxes of the same size. Download PDF always includes them.');
+  else if (Number(t.tex) > 5 && t.runs && fastOk()) lines.push('Tip: ⚡ Fast preview (above the PDF) shows pictures as boxes while you edit. With many pictures, compiling is then usually several times faster.');
   return lines.join('\n');
 }
+// ⚡ Fast preview: needs our own compiler (on this computer or a server)
+const fastOk = () => useLocal() || !!compilerUrl();
+function updateFastBtn() {
+  const b = $('#btn-fast');
+  b.classList.toggle('hidden', !fastOk());
+  b.setAttribute('aria-pressed', String(!!settings.fast));
+}
+$('#btn-fast').onclick = () => {
+  settings.fast = !settings.fast;
+  saveSettings();
+  updateFastBtn();
+  toast(settings.fast ? '⚡ Fast preview on: pictures are shown as boxes while you edit, so compiling is much faster. Download PDF always includes the pictures.' : 'Fast preview off: the preview shows the pictures again.', 6000);
+  if (P) compile();
+};
 function updateStatus() {
+  updateFastBtn();
   if (!P) return;
   const bits = [];
   if (P.view) {
@@ -1861,7 +1879,8 @@ async function compileVia(base, mode) {
     if (F.binary) entries.push({ F, path: F.name, hash: await hashOf(F) });
     else { const bytes = enc8.encode(F.ytext.toString()); entries.push({ F, path: F.name, hash: await sha256(bytes), bytes }); }
   }
-  const manifest = { projectId: P.pid, main: main.name, engine: P.meta?.engine || 'pdflatex', files: entries.map((e) => ({ path: e.path, hash: e.hash })) };
+  // fast preview (pictures as boxes) only for what is shown here; a downloaded PDF always has the pictures
+  const manifest = { projectId: P.pid, main: main.name, engine: P.meta?.engine || 'pdflatex', draft: !!settings.fast && mode !== 'download', files: entries.map((e) => ({ path: e.path, hash: e.hash })) };
   let missing = (await (await serverFetch('/missing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hashes: [...new Set(entries.map((e) => e.hash))] }) }, base)).json()).missing;
   let result;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -1901,7 +1920,12 @@ async function compileVia(base, mode) {
   const tex = result.ms || 0;
   P.lastTiming = { total: sec(tPdf - t0), tex: sec(tex), upload: sec(tDone - t0 - tex), pdf: sec(tPdf - tDone), cached: !!result.cachedPreamble, local: base === localUrl(),
     runs: result.runs, bibRuns: result.bibRuns || 0, rerunBecause: result.rerunBecause || [], cacheNote: result.cacheNote,
-    steps: result.steps, pages: result.pages, pdfBytes: result.pdfBytes, images: result.images };
+    steps: result.steps, pages: result.pages, pdfBytes: result.pdfBytes, images: result.images, draft: !!result.draft,
+    // an older compiler program ignores the request (it doesn't answer "draft" at all)
+    draftNote: result.draftNote || (manifest.draft && result.draft === undefined ? (base === localUrl()
+      ? 'the compiler program on this computer is an older version. Download it again (Menu, Compile on this computer, How to set it up) and restart it'
+      : 'the compile server is an older version and needs updating') : undefined) };
+  if (P.lastTiming.draftNote && !compileVia.draftWarned) { compileVia.draftWarned = true; toast(`Fast preview could not be used: ${P.lastTiming.draftNote}.`, 9000); }
   updateStatus();
   if (mode === 'log') showPdfTab('log');
 }
