@@ -2590,11 +2590,11 @@ function renderSettings(body) {
       <ol>
         <li>Install <b>LaTeX</b>: <a href="https://tug.org/texlive/" target="_blank" rel="noopener">TeX Live</a> (Windows/Linux), <a href="https://tug.org/mactex/" target="_blank" rel="noopener">MacTeX</a> (Mac) or <a href="https://miktex.org/" target="_blank" rel="noopener">MiKTeX</a> (then also <a href="https://strawberryperl.com/" target="_blank" rel="noopener">Strawberry Perl</a>). Skip this if you already compile LaTeX on this computer.</li>
         <li>Install <a href="https://nodejs.org/" target="_blank" rel="noopener">Node.js</a> (LTS).</li>
-        <li><a href="https://github.com/Soumik969/latex_sim/archive/refs/heads/main.zip">Download TeXTogether</a> and unzip it.</li>
+        <li><a href="https://github.com/Soumik969/latex_sim/archive/refs/heads/main.zip">Download the compiler program</a> (one time) and unzip it anywhere. Your projects stay online; nothing else needs downloading.</li>
         <li>In the <code>server</code> folder, double-click <b>start-local.cmd</b> (Windows) or <b>start-local.command</b> (Mac; right-click → Open the first time). On Linux run <code>./start-local.sh</code>. Keep that window open while you work.</li>
         <li>Tick the box above. If the browser asks to let this site use apps on this device, choose <b>Allow</b>.</li>
       </ol>
-      <p>Next time, only step 4. Without it running, compiles go to the server as usual.</p>
+      <p>After that, just start it (step 4) when you sit down to work. It compiles every project, new ones too: the browser sends it the files automatically. Without it running, compiles go to the server as usual.</p>
     </details>
     <h4>Editor</h4>
     <label class="field">Theme <select id="set-theme"><option value="light">Light</option><option value="dark" ${settings.theme === 'dark' ? 'selected' : ''}>Dark</option></select></label>
