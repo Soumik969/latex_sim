@@ -53,7 +53,8 @@ if (!PROJECT_ID && !AUTH_DISABLED) {
 const BLOBS = path.join(DATA, 'blobs');
 const WORK = path.join(DATA, 'work');
 const BUILDS = path.join(DATA, 'builds');
-for (const d of [BLOBS, WORK, BUILDS]) fs.mkdirSync(d, { recursive: true });
+const IMGS = path.join(DATA, 'images'); // slow PNGs converted once (see "Faster images")
+for (const d of [BLOBS, WORK, BUILDS, IMGS]) fs.mkdirSync(d, { recursive: true });
 
 const PATH_RE = /^([A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.[A-Za-z0-9]+$/;
 const HASH_RE = /^[0-9a-f]{64}$/;
@@ -179,7 +180,91 @@ async function buildFormat(dir, main, name) {
   return ok;
 }
 
-function run(cmd, args, cwd, timeout = TIMEOUT) {
+// ---------- Faster images (pdfLaTeX) ----------
+// pdfLaTeX has to decode and re-compress PNGs with transparency, a palette or interlacing on every
+// run (screenshots and pasted images usually are such PNGs): about half a second per image per run.
+// Each such image is converted once, in the background, into a one-page PDF holding exactly the
+// image pdfLaTeX would have made from it; later compiles put that PDF in the project folder under the
+// PNG's name (pdfTeX recognises a file by its contents), and it is copied into the PDF as it is.
+// The pictures in the PDF are the same, pixel for pixel.
+const IMG_OFF = env.IMAGE_CACHE === '0';
+const IMG_MIN_BYTES = 64 * 1024;
+const IMG_BLOCK = /\\pdfimage(?:resolution|gamma|applygamma|hicolor)\b|\binterpolate\s*=\s*true\b|\\(?:textattachfile|attachfile|embedfile|noattachfile)\b|\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{[^}]*\b(?:attachfile2?|embedfile|navigator|media9|movie15|pdfx)\b/;
+const IMG_TEX = String.raw`\pdfoutput=1 \pdfminorversion=4 \pdfcompresslevel=9
+\pdfximage{img.png}\setbox0=\hbox{\pdfrefximage\pdflastximage}
+\pdfhorigin=0pt \pdfvorigin=0pt \pdfpagewidth=\wd0 \pdfpageheight=\ht0
+\shipout\box0 \end
+`;
+const imgModeCache = new Map(); // project folder -> { key, mode }
+async function imageMode(dir, engine, files) {
+  if (IMG_OFF) return { why: 'turned off on this compiler' };
+  if (engine !== 'pdflatex') return { why: `only works with pdfLaTeX (this project uses ${engine === 'xelatex' ? 'XeLaTeX' : 'LuaLaTeX'})` };
+  const texts = files.filter((f) => /\.(tex|sty|cls|ltx|cfg|def)$/i.test(f.path));
+  const key = texts.map((f) => f.hash).join();
+  const c = imgModeCache.get(dir);
+  if (c?.key === key) return c.mode;
+  let mode = { ok: true };
+  for (const f of texts) {
+    const hit = (await fsp.readFile(path.join(BLOBS, f.hash), 'latin1').catch(() => '')).replace(/(^|[^\\])%.*$/gm, '$1').match(IMG_BLOCK);
+    if (hit) { mode = { why: `${f.path} uses ${hit[0].replace(/\s+/g, ' ').slice(0, 50)}` }; break; }
+  }
+  imgModeCache.set(dir, { key, mode });
+  if (imgModeCache.size > 2000) imgModeCache.clear();
+  return mode;
+}
+const slowCache = new Map(); // blob hash -> is a PNG pdfLaTeX is slow with
+async function slowPng(hash) {
+  if (slowCache.has(hash)) return slowCache.get(hash);
+  let slow = false;
+  const fh = await fsp.open(path.join(BLOBS, hash)).catch(() => null);
+  if (fh) {
+    try {
+      const { size } = await fh.stat();
+      const b = Buffer.alloc(33);
+      await fh.read(b, 0, 33, 0);
+      // PNG signature, IHDR: bit depth (24), colour type (25), interlace (28)
+      if (size >= IMG_MIN_BYTES && b.readUInt32BE(0) === 0x89504e47 && b.toString('latin1', 12, 16) === 'IHDR' && b[24] <= 8) {
+        slow = [3, 4, 6].includes(b[25]) || b[28] === 1;
+      }
+    } finally { await fh.close(); }
+  }
+  if (slow && await exists(path.join(IMGS, `${hash}.skip`))) slow = false;
+  slowCache.set(hash, slow);
+  if (slowCache.size > 50000) slowCache.clear();
+  return slow;
+}
+const imgQueue = [];
+const imgQueued = new Set();
+let imgBusy = false;
+function queueImages(hashes) {
+  for (const h of hashes) if (!imgQueued.has(h)) { imgQueued.add(h); imgQueue.push(h); }
+  if (!imgBusy) pumpImages();
+}
+async function pumpImages() {
+  imgBusy = true;
+  while (imgQueue.length) {
+    const h = imgQueue.shift();
+    await convertImage(h).catch((e) => console.warn('image', h.slice(0, 12), e.message));
+    imgQueued.delete(h);
+  }
+  imgBusy = false;
+}
+async function convertImage(hash) {
+  const out = path.join(IMGS, `${hash}.pdf`);
+  if (await exists(out)) return;
+  const tmp = await fsp.mkdtemp(path.join(IMGS, 'tmp-'));
+  try {
+    await fsp.copyFile(path.join(BLOBS, hash), path.join(tmp, 'img.png'));
+    await fsp.writeFile(path.join(tmp, 'img2pdf.tex'), IMG_TEX);
+    await slot(); // one at a time, and never more than the compiles allowed in parallel
+    try { await run('pdftex', ['-interaction=nonstopmode', '-halt-on-error', 'img2pdf.tex'], tmp, 120000); } finally { release(); }
+    const pdf = path.join(tmp, 'img2pdf.pdf');
+    if (await exists(pdf)) await fsp.rename(pdf, out);
+    else { await fsp.writeFile(path.join(IMGS, `${hash}.skip`), ''); slowCache.set(hash, false); }
+  } finally { await fsp.rm(tmp, { recursive: true, force: true }); }
+}
+
+function run(cmd, args, cwd, timeout = TIMEOUT, onLine = null) {
   return new Promise((resolve) => {
     const texEnv = {
       TEXMFOUTPUT: cwd,
@@ -197,7 +282,15 @@ function run(cmd, args, cwd, timeout = TIMEOUT) {
     });
     let out = '';
     const add = (d) => { if (out.length < 2e6) out += d; };
-    child.stdout.on('data', add);
+    let part = '';
+    child.stdout.on('data', (d) => {
+      add(d);
+      if (!onLine) return;
+      part += d;
+      let i;
+      while ((i = part.indexOf('\n')) >= 0) { onLine(part.slice(0, i)); part = part.slice(i + 1); }
+      if (part.length > 1e5) part = '';
+    });
     child.stderr.on('data', add);
     const timer = setTimeout(() => {
       try {
@@ -297,19 +390,32 @@ async function handleCompile(req, res) {
 
   const dir = workdirFor(user.uid, m.projectId);
   let buildFmt = null;
+  const slowImgs = [];
   const result = await withLock(dir, async () => {
     await fsp.mkdir(dir, { recursive: true });
     // sync sources: write changed files, remove sources that were deleted from the project
     const manPath = path.join(dir, '.sources.json');
     const prev = JSON.parse(await fsp.readFile(manPath, 'utf8').catch(() => '{}'));
     const now = {};
+    const im = await imageMode(dir, engine, files);
+    const images = { fast: 0, preparing: 0, slow: 0, why: im.why };
     for (const f of files) {
-      now[f.path] = f.hash;
-      if (prev[f.path] === f.hash && await exists(path.join(dir, f.path))) continue;
+      let src = path.join(BLOBS, f.hash);
+      let key = f.hash;
+      if (/\.png$/i.test(f.path) && await slowPng(f.hash)) {
+        images.slow++;
+        const conv = path.join(IMGS, `${f.hash}.pdf`);
+        if (im.ok && await exists(conv)) {
+          src = conv; key = `${f.hash}:pdf`; images.fast++;
+          const t = new Date(); fsp.utimes(conv, t, t).catch(() => {});
+        } else if (im.ok) { slowImgs.push(f.hash); images.preparing++; }
+      }
+      now[f.path] = key;
+      if (prev[f.path] === key && await exists(path.join(dir, f.path))) continue;
       const dest = path.join(dir, f.path);
       if (!dest.startsWith(dir + path.sep)) throw httpError(400, 'Bad path');
       await fsp.mkdir(path.dirname(dest), { recursive: true });
-      await fsp.copyFile(path.join(BLOBS, f.hash), dest);
+      await fsp.copyFile(src, dest);
     }
     for (const p of Object.keys(prev)) if (!now[p]) await fsp.rm(path.join(dir, p), { force: true });
     await fsp.writeFile(manPath, JSON.stringify(now));
@@ -332,8 +438,21 @@ async function handleCompile(req, res) {
       : st.bad.has(fmt) ? 'not used: it did not work for this document'
         : buildFmt ? 'being prepared now; the next compile will use it' : 'will be prepared after the next compile with the same preamble';
     st.last = fmt;
-    const latexmk = (withFmt, force = false) => run('latexmk', ['-norc', ENGINES[engine], '-f', ...(force ? ['-g'] : []), '-interaction=nonstopmode', '-file-line-error', '-synctex=1', '-bibtex-cond',
-      ...(withFmt ? [`-pdflatex=pdflatex -fmt=${withFmt} %O %S`] : []), m.main], dir);
+    // time each step latexmk runs (LaTeX, BibTeX, ...): it announces each one as it starts
+    let steps = [];
+    let cur = null;
+    const onLine = (line) => {
+      const mm = line.match(/^Run number \d+ of rule '([^']+)'/);
+      if (mm) { cur = { rule: mm[1].replace(/^(?:pdf|xe|lua)?latex$/, 'latex').replace(/^cusdep .*/, 'convert'), t: Date.now() }; steps.push(cur); return; }
+      if (cur && /^Latexmk: /.test(line)) { cur.s = (Date.now() - cur.t) / 1000; cur = null; }
+    };
+    const latexmk = async (withFmt, force = false) => {
+      steps = []; cur = null;
+      const r = await run('latexmk', ['-norc', ENGINES[engine], '-f', ...(force ? ['-g'] : []), '-interaction=nonstopmode', '-file-line-error', '-synctex=1', '-bibtex-cond',
+        ...(withFmt ? [`-pdflatex=pdflatex -fmt=${withFmt} %O %S`] : []), m.main], dir, TIMEOUT, onLine);
+      if (cur) cur.s = (Date.now() - cur.t) / 1000;
+      return r;
+    };
     // keep the last PDF: when nothing changed, latexmk has nothing to do and the compile takes a moment
     const mtime = () => fsp.stat(pdf).then((x) => x.mtimeMs, () => 0);
     const before = await mtime();
@@ -366,10 +485,15 @@ async function handleCompile(req, res) {
       await fsp.copyFile(pdf, path.join(BUILDS, `${build}.pdf`));
       await fsp.writeFile(path.join(dir, '.last-build'), JSON.stringify({ build, base }));
     }
-    return { status: build ? (/^! |:\d+: /m.test(log) ? 'errors' : 'success') : 'failure', build, log, latexmk: r.out.slice(-4000), ms: Date.now() - t0, cachedPreamble: !!useFmt, cacheNote, runs, bibRuns, rerunBecause };
+    const written = [...log.matchAll(/Output written on .*?\((\d+) pages?, (\d+) bytes\)/g)].pop();
+    return {
+      status: build ? (/^! |:\d+: /m.test(log) ? 'errors' : 'success') : 'failure', build, log, latexmk: r.out.slice(-4000), ms: Date.now() - t0, cachedPreamble: !!useFmt, cacheNote, runs, bibRuns, rerunBecause,
+      steps: steps.map((x) => ({ rule: x.rule, s: Math.round((x.s || 0) * 10) / 10 })), pages: written ? Number(written[1]) : undefined, pdfBytes: written ? Number(written[2]) : undefined, images,
+    };
   });
   sendJson(res, 200, result);
   if (buildFmt) withLock(dir, () => buildFormat(dir, m.main, buildFmt)).catch((e) => console.warn('preamble cache', e));
+  if (slowImgs.length) queueImages(slowImgs);
 }
 
 async function handleBuild(req, res, id) {
@@ -425,6 +549,7 @@ async function cleanup() {
   await sweep(BUILDS, 2 * 3600e3);
   await sweep(WORK, 14 * 86400e3);
   await sweep(BLOBS, 30 * 86400e3);
+  await sweep(IMGS, 30 * 86400e3);
 }
 setInterval(cleanup, 3600e3).unref();
 
@@ -558,6 +683,10 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.requestTimeout = 10 * 60e3;
+// keep idle connections open longer than browsers reuse them: with Node's 5 s default, a compile sent just as the
+// server closes the idle connection fails ("cannot reach the compile server"), which auto-compile made likely
+server.keepAliveTimeout = 65e3;
+server.headersTimeout = 66e3;
 // which TeX is installed (shown in the website's menu); in local mode, explain clearly what is missing
 let texVersion = '';
 (async () => {

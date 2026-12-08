@@ -384,3 +384,4 @@ kbd { background: var(--hover); border: 1px solid var(--border); border-radius: 
 #compiler-switch { font-size: inherit; padding: 0; }
 .warn-runs { color: #b26a00; }
 body.dark .warn-runs { color: #f0b44c; }
+.compiling::after{content:attr(data-secs);font-variant-numeric:tabular-nums}

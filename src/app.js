@@ -1021,10 +1021,21 @@ function mountEditor(F) {
 
 function compileDetails(t) {
   const lines = [`Total ${t.total} s: preparing and uploading ${t.upload} s, LaTeX ${t.tex} s, downloading the PDF ${t.pdf} s.`];
+  const secs = (rule) => (t.steps || []).filter((x) => x.rule === rule).map((x) => `${x.s} s`);
+  const times = (n) => (n === 1 ? 'once' : `${n} times`);
   if (t.runs != null) {
+    const lx = secs('latex');
+    const bib = [...secs('bibtex'), ...secs('biber')];
     lines.push(t.runs === 0 ? 'Nothing changed, so LaTeX did not need to run.'
-      : `LaTeX ran ${t.runs} time${t.runs > 1 ? 's' : ''}${t.bibRuns ? ` and the bibliography tool ${t.bibRuns} time${t.bibRuns > 1 ? 's' : ''}` : ''}.`);
+      : `LaTeX ran ${times(t.runs)}${lx.length === t.runs ? ` (${lx.join(' + ')})` : ''}${t.bibRuns ? ` and the bibliography tool ${times(t.bibRuns)}${bib.length ? ` (${bib.join(' + ')})` : ''}` : ''}.`);
     if (t.runs > 1 && t.rerunBecause.length) lines.push(`It ran again because these changed: ${t.rerunBecause.join(', ')}.${t.runs >= 4 ? ' If this happens on every compile, a package writes something new each time (e.g. the time); see the Logs tab.' : ''}`);
+  }
+  if (t.pages) lines.push(`PDF: ${t.pages} page${t.pages > 1 ? 's' : ''}, ${t.pdfBytes < 1048576 ? `${Math.ceil(t.pdfBytes / 1024)} KB` : `${(t.pdfBytes / 1048576).toFixed(1)} MB`}.${t.pdfBytes > 20 * 1048576 ? ' A PDF this big takes a while to download and show; smaller pictures (e.g. JPG for photos) help.' : ''}`);
+  const im = t.images;
+  if (im?.slow) {
+    if (im.why) lines.push(`Images: ${im.slow} PNG image${im.slow > 1 ? 's are' : ' is'} slow for LaTeX (transparency, palette or interlacing) and can't be sped up here: ${im.why}. Saving them as JPG, or PNG without transparency, makes compiles faster.`);
+    else if (im.preparing) lines.push(`Images: ${im.preparing} slow PNG image${im.preparing > 1 ? 's are' : ' is'} being prepared once in the background; the next compiles will be faster.${im.fast ? ` ${im.fast} already prepared.` : ''}`);
+    else lines.push(`Images: ${im.fast} PNG image${im.fast > 1 ? 's' : ''} loaded from a prepared copy (faster, same picture).`);
   }
   if (t.cacheNote) lines.push(`Preamble cache: ${t.cacheNote}.`);
   return lines.join('\n');
@@ -1642,7 +1653,11 @@ async function compile(mode = 'view') { // 'view' | 'download' | 'log'
   if ([...P.files.values()].some((F) => !F.loaded)) return toast('Still loading files, try again in a second');
   if (compiling) { if (mode === 'view') compileAgain = true; return; }
   compiling = true;
-  $('#compiling').classList.remove('hidden');
+  const cEl = $('#compiling');
+  cEl.textContent = 'Compiling…';
+  cEl.classList.remove('hidden');
+  const cStart = Date.now();
+  const cTick = setInterval(() => { const n = Math.round((Date.now() - cStart) / 1000); cEl.dataset.secs = n >= 2 ? ` ${n} s` : ''; }, 1000);
   try {
     if (useLocal() || compilerUrl()) { await compileOnServer(mode); return; }
     let built;
@@ -1688,7 +1703,9 @@ async function compile(mode = 'view') { // 'view' | 'download' | 'log'
     toast(e.message, 8000);
   } finally {
     compiling = false;
-    $('#compiling').classList.add('hidden');
+    clearInterval(cTick);
+    cEl.dataset.secs = '';
+    cEl.classList.add('hidden');
     if (compileAgain) { compileAgain = false; compile(); }
   }
 }
@@ -1699,11 +1716,25 @@ const compilerUrl = () => (localStorage.getItem('tt-compiler') ?? window.COMPILE
 const localUrl = () => (localStorage.getItem('tt-local-url') || 'http://127.0.0.1:4790').trim().replace(/\/+$/, '');
 const useLocal = () => !!settings.localCompile;
 const LOCAL_DOWN = 'The compiler on this computer is not running. Start it (☰ Menu → Compile on this computer → how to set it up), or turn that option off.';
+// fetch, or XMLHttpRequest when the caller wants to know when the upload has finished (fetch can't tell)
+function xhrFetch(url, { method = 'GET', body, headers = {} }, onUploaded) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open(method, url);
+    for (const [k, v] of Object.entries(headers)) x.setRequestHeader(k, v);
+    x.upload.onload = onUploaded;
+    x.onload = () => resolve({ ok: x.status >= 200 && x.status < 300, status: x.status, statusText: x.statusText, json: async () => JSON.parse(x.responseText) });
+    x.onerror = () => reject(new TypeError('Failed to fetch'));
+    x.send(body);
+  });
+}
 async function serverFetch(pathname, opts = {}, base = compilerUrl()) {
   const token = await user.getIdToken();
+  const { onUploaded, ...o } = opts;
+  const req = { ...o, headers: { Authorization: `Bearer ${token}`, ...(o.headers || {}) } };
   let res;
   try {
-    res = await fetch(`${base}${pathname}`, { ...opts, headers: { Authorization: `Bearer ${token}`, ...(opts.headers || {}) } });
+    res = onUploaded ? await xhrFetch(`${base}${pathname}`, req, onUploaded) : await fetch(`${base}${pathname}`, req);
   } catch (e) {
     const err = new Error(base === localUrl() ? LOCAL_DOWN : `Cannot reach the compile server (${e.message})`);
     err.network = true;
@@ -1750,9 +1781,8 @@ async function compileVia(base, mode) {
       sent.add(e.hash);
       fd.append('blob', new Blob([e.bytes || await getBytes(e.F)]), e.hash);
     }
-    if (sent.size) $('#compiling').textContent = `Uploading ${sent.size} file(s)…`;
-    const res = await serverFetch('/compile', { method: 'POST', body: fd, headers: { 'X-Project-Id': P.pid } }, base);
-    $('#compiling').textContent = 'Compiling…';
+    $('#compiling').textContent = sent.size ? `Uploading ${sent.size} changed file${sent.size > 1 ? 's' : ''}…` : 'Compiling…';
+    const res = await serverFetch('/compile', { method: 'POST', body: fd, headers: { 'X-Project-Id': P.pid }, onUploaded: () => { $('#compiling').textContent = 'Compiling…'; } }, base);
     if (res.status === 409) { missing = (await res.json()).missing; continue; }
     result = await res.json();
     break;
@@ -1765,6 +1795,7 @@ async function compileVia(base, mode) {
   setLog(result.log, result.status === 'failure');
   let tPdf = tDone;
   if (result.build) {
+    $('#compiling').textContent = 'Loading the PDF…';
     const pdf = await (await fetch(`${base}/build/${result.build}.pdf`)).blob();
     tPdf = performance.now();
     if (mode === 'download') downloadBlob(pdf, `${safeName(P.meta.name)}.pdf`);
@@ -1774,7 +1805,8 @@ async function compileVia(base, mode) {
   const sec = (ms) => (Math.max(0, ms) / 1000).toFixed(1);
   const tex = result.ms || 0;
   P.lastTiming = { total: sec(tPdf - t0), tex: sec(tex), upload: sec(tDone - t0 - tex), pdf: sec(tPdf - tDone), cached: !!result.cachedPreamble, local: base === localUrl(),
-    runs: result.runs, bibRuns: result.bibRuns || 0, rerunBecause: result.rerunBecause || [], cacheNote: result.cacheNote };
+    runs: result.runs, bibRuns: result.bibRuns || 0, rerunBecause: result.rerunBecause || [], cacheNote: result.cacheNote,
+    steps: result.steps, pages: result.pages, pdfBytes: result.pdfBytes, images: result.images };
   updateStatus();
   if (mode === 'log') showPdfTab('log');
 }
