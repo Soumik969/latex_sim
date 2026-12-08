@@ -19,9 +19,9 @@ import * as awarenessProtocol from 'y-protocols/awareness';
 import { EditorView, basicSetup } from 'codemirror';
 import { keymap, Decoration } from '@codemirror/view';
 import { EditorState, Prec, Compartment, StateEffect, StateField, ChangeSet, Transaction } from '@codemirror/state';
-import { StreamLanguage } from '@codemirror/language';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
-import { oneDark } from '@codemirror/theme-one-dark';
+import { StreamLanguage, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { tags as t } from '@lezer/highlight';
 import { vim } from '@replit/codemirror-vim';
 import { zipSync, unzipSync } from 'fflate';
 import { diffLines } from 'diff';
@@ -259,21 +259,65 @@ function route() {
 let dashUnsub = null;
 const stopDash = () => { if (dashUnsub) { dashUnsub(); dashUnsub = null; } };
 
+// "3 Dec", "yesterday", "2 hours ago"
+function whenText(ms) {
+  const d = Date.now() - ms;
+  if (d < 60e3) return 'just now';
+  if (d < 3600e3) return `${Math.floor(d / 60e3)} min ago`;
+  if (d < 86400e3) return `${Math.floor(d / 3600e3)} h ago`;
+  if (d < 2 * 86400e3) return 'yesterday';
+  return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: new Date(ms).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+}
+let dashList = [];
+function renderDash() {
+  const q = $('#dash-search').value.trim().toLowerCase();
+  const shown = dashList.filter((p) => !q || p.name.toLowerCase().includes(q) || (p.ownerEmail || '').toLowerCase().includes(q));
+  $('#no-projects').classList.toggle('hidden', dashList.length > 0);
+  $('#no-match').classList.toggle('hidden', !dashList.length || shown.length > 0);
+  $('.dash-tools').classList.toggle('hidden', dashList.length < 2);
+  $('#dash-sub').textContent = dashList.length ? `${dashList.length} project${dashList.length === 1 ? '' : 's'} · ${dashList.filter((p) => p.owner === user.uid).length} owned by you` : '';
+  $('#project-list').innerHTML = shown.map((p) => {
+    const c = colorFor(p.id);
+    const role = roleOf(p, myEmail());
+    const who = p.members.slice(0, 4).map((e) => `<span class="avatar xs" style="background:${colorFor(e).color}" title="${esc(e)}">${esc(initials(e.split('@')[0]))}</span>`).join('');
+    return `
+      <li class="proj-card" style="--pc:${c.color}">
+        <span class="proj-icon" aria-hidden="true">${esc(initials(p.name) || '?')}</span>
+        <div class="proj-main">
+          <a href="#/p/${p.id}">${esc(p.name)}</a>
+          <span class="muted small">${p.owner === user.uid ? 'You own this' : `Owner: ${esc(p.ownerEmail || '')}`} · created ${whenText(tsMs(p.created))}</span>
+        </div>
+        <span class="proj-people">${who}${p.members.length > 4 ? `<span class="avatar xs more">+${p.members.length - 4}</span>` : ''}</span>
+        ${role !== 'edit' ? `<span class="tag">${ROLE_LABEL[role]}</span>` : ''}
+        <span class="small muted members">${p.members.length} member${p.members.length === 1 ? '' : 's'}</span>
+        ${p.owner === user.uid ? `<button class="ghost icon-only del" data-del="${p.id}" title="Delete project"><svg class="i"><use href="#i-trash"/></svg></button>` : ''}
+      </li>`;
+  }).join('');
+}
+$('#dash-search').oninput = renderDash;
+function updateThemeButton() { $('#btn-theme use').setAttribute('href', settings.theme === 'dark' ? '#i-sun' : '#i-moon'); }
+updateThemeButton();
+$('#btn-theme').onclick = () => {
+  settings.theme = settings.theme === 'dark' ? 'light' : 'dark';
+  saveSettings();
+  document.body.classList.toggle('dark', settings.theme === 'dark');
+  updateThemeButton();
+  reconfigureEditor();
+};
 function showDash() {
   closeProject();
   show('dash');
   $('#me').textContent = user.email;
+  const av = $('#me-avatar');
+  av.textContent = initials(displayName(user));
+  av.style.background = colorFor(myEmail()).color;
+  const h = new Date().getHours();
+  $('#dash-hello').textContent = `Good ${h < 5 ? 'evening' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'}, ${displayName(user).split(/\s+/)[0]}`;
   loadAccess();
   stopDash();
   dashUnsub = onSnapshot(query(collection(db, 'projects'), where('members', 'array-contains', myEmail())), (snap) => {
-    const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => tsMs(b.created) - tsMs(a.created));
-    $('#no-projects').classList.toggle('hidden', list.length > 0);
-    $('#project-list').innerHTML = list.map((p) => `
-      <li>
-        <a href="#/p/${p.id}">${esc(p.name)}</a>
-        <span class="muted small">${p.members.length} member${p.members.length === 1 ? '' : 's'} · ${p.owner === user.uid ? 'You own this' : `Owner: ${esc(p.ownerEmail || '')}`}${roleOf(p, myEmail()) !== 'edit' ? ` · ${ROLE_LABEL[roleOf(p, myEmail())]}` : ''}</span>
-        ${p.owner === user.uid ? `<button data-del="${p.id}" title="Delete project">Delete</button>` : ''}
-      </li>`).join('');
+    dashList = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => tsMs(b.created) - tsMs(a.created));
+    renderDash();
   }, (e) => toast(niceError(e)));
 }
 
@@ -286,9 +330,15 @@ async function deleteAll(docs) {
 }
 
 $('#project-list').onclick = async (ev) => {
-  const pid = ev.target.dataset?.del;
-  if (!pid) return;
-  const pname = ev.target.closest('li')?.querySelector('a')?.textContent || '';
+  const del = ev.target.closest('[data-del]');
+  if (!del) {
+    // the whole card opens the project
+    const card = ev.target.closest('.proj-card');
+    if (card && !ev.target.closest('a')) card.querySelector('a').click();
+    return;
+  }
+  const pid = del.dataset.del;
+  const pname = del.closest('li')?.querySelector('a')?.textContent || '';
   const typed = prompt(`Delete "${pname}" for everyone? This cannot be undone.\n\nTip: download a backup first (Back up all projects).\n\nType the project name to confirm:`);
   if (typed == null) return;
   if (typed.trim() !== pname.trim()) return toast('The name did not match, so nothing was deleted.');
@@ -312,8 +362,9 @@ $('#project-list').onclick = async (ev) => {
 // New project dialog with templates
 const newDlg = $('#new-dlg');
 let chosenTemplate = TEMPLATES[0].id;
+const TPL_ICON = { article: 'file-text', thesis: 'book', ieee: 'columns', beamer: 'monitor', cv: 'user', letter: 'mail', blank: 'file' };
 $('#template-list').innerHTML = TEMPLATES.map((t) => `
-  <button type="button" class="tpl" data-tpl="${t.id}"><b>${esc(t.title)}</b><span class="muted small">${esc(t.desc)}</span></button>`).join('');
+  <button type="button" class="tpl" data-tpl="${t.id}"><span class="tpl-ic"><svg class="i"><use href="#i-${TPL_ICON[t.id] || 'file'}"/></svg></span><b>${esc(t.title)}</b><span class="muted small">${esc(t.desc)}</span></button>`).join('');
 $('#template-list').onclick = (ev) => {
   const b = ev.target.closest('[data-tpl]');
   if (!b) return;
@@ -576,7 +627,42 @@ const fontComp = new Compartment();
 const spellComp = new Compartment();
 const keysComp = new Compartment();
 const roComp = new Compartment();
-const themeExt = () => (settings.theme === 'dark' ? oneDark : []);
+// editor colours that match the site (light and dark)
+const editorChrome = (dark) => EditorView.theme({
+  '&': { backgroundColor: 'var(--panel)', color: 'var(--text)' },
+  '.cm-content': { caretColor: 'var(--accent)' },
+  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '2px' },
+  '.cm-gutters': { backgroundColor: 'var(--panel)', color: 'var(--gutter)', border: 'none' },
+  '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--text)' },
+  '.cm-activeLine': { backgroundColor: 'var(--active-line)' },
+  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'var(--selection)' },
+  '.cm-selectionMatch': { backgroundColor: 'var(--match)' },
+  '&.cm-focused .cm-matchingBracket': { backgroundColor: 'var(--match)', outline: '1px solid var(--accent-ring)' },
+  '.cm-foldPlaceholder': { backgroundColor: 'var(--hover)', border: '1px solid var(--border2)', color: 'var(--muted)', borderRadius: '4px', padding: '0 4px' },
+  '.cm-tooltip': { backgroundColor: 'var(--panel)', border: '1px solid var(--border)', borderRadius: '8px', boxShadow: 'var(--shadow-lg)', overflow: 'hidden' },
+  '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'var(--accent-l)', color: 'var(--accent)' },
+  '.cm-panels': { backgroundColor: 'var(--bg)', color: 'var(--text)' },
+  '.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--border)' },
+  '.cm-searchMatch': { backgroundColor: 'var(--search)', outline: '1px solid var(--search-ring)' },
+}, { dark });
+const hl = (c) => HighlightStyle.define([
+  { tag: [t.tagName, t.macroName], color: c.cmd },
+  { tag: t.keyword, color: c.kw, fontWeight: '600' },
+  { tag: [t.atom, t.typeName, t.className], color: c.env },
+  { tag: [t.bracket, t.brace, t.paren, t.squareBracket], color: c.br },
+  { tag: t.comment, color: c.com, fontStyle: 'italic' },
+  { tag: [t.number, t.literal], color: c.num },
+  { tag: [t.string, t.special(t.string)], color: c.str },
+  { tag: [t.variableName, t.special(t.variableName), t.meta], color: c.math },
+  { tag: [t.heading, t.strong], fontWeight: '700' },
+  { tag: t.emphasis, fontStyle: 'italic' },
+  { tag: t.invalid, color: '#e5484d' },
+]);
+const LIGHT_HL = hl({ cmd: '#6d28d9', kw: '#c026d3', env: '#0f766e', br: '#64748b', com: '#94a3b8', num: '#c2410c', str: '#15803d', math: '#1d4ed8' });
+const DARK_HL = hl({ cmd: '#b4a5ff', kw: '#f0abfc', env: '#5eead4', br: '#7c8499', com: '#6b7280', num: '#fdba74', str: '#86efac', math: '#93c5fd' });
+const themeExt = () => (settings.theme === 'dark'
+  ? [editorChrome(true), syntaxHighlighting(DARK_HL)]
+  : [editorChrome(false), syntaxHighlighting(LIGHT_HL)]);
 const fontExt = () => EditorView.theme({ '&': { fontSize: `${settings.fontSize}px` } });
 const spellExt = () => EditorView.contentAttributes.of(settings.spell ? { spellcheck: 'true', autocorrect: 'off', autocapitalize: 'off' } : { spellcheck: 'false' });
 const keysExt = () => (settings.keys === 'vim' ? vim() : []);
@@ -2693,7 +2779,7 @@ function renderSettings(body) {
     if (!el) return;
     el.textContent = h ? `✓ Running on this computer${h.tex ? `: ${h.tex.replace(/^This is /, '')}` : ''}.` : '✗ Not found on this computer. Start it (see below). If it is running, allow this site to use apps on this device (icon at the left of the address bar).';
   });
-  $('#set-theme').onchange = (e) => { settings.theme = e.target.value; saveSettings(); document.body.classList.toggle('dark', settings.theme === 'dark'); reconfigureEditor(); };
+  $('#set-theme').onchange = (e) => { settings.theme = e.target.value; saveSettings(); document.body.classList.toggle('dark', settings.theme === 'dark'); updateThemeButton(); reconfigureEditor(); };
   $('#set-font').onchange = (e) => { settings.fontSize = +e.target.value; saveSettings(); reconfigureEditor(); };
   $('#set-keys').onchange = (e) => { settings.keys = e.target.value; saveSettings(); reconfigureEditor(); };
   $('#set-spell').onchange = (e) => { settings.spell = e.target.checked; saveSettings(); reconfigureEditor(); };
