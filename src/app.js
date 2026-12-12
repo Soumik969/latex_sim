@@ -145,10 +145,13 @@ if (emulators) { // local testing only
 const EMAIL_RE = /^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/;
 const myEmail = () => user.email.toLowerCase();
 
+// colours for people (avatars, cursors): all dark enough for white initials
+const PEOPLE = ['#b3372f', '#a34d08', '#776300', '#3f7320', '#0b7a5e', '#0a6f8c', '#2f62c9', '#6a4fc4', '#93399f', '#ad2f68'];
 function colorFor(id) {
   let h = 0;
-  for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 360;
-  return { color: `hsl(${h} 70% 45%)`, light: `hsl(${h} 70% 45% / 0.2)` };
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 9973;
+  const color = PEOPLE[h % PEOPLE.length];
+  return { color, light: `${color}33` };
 }
 const displayName = (u) => u.displayName || u.email.split('@')[0];
 const initials = (n) => n.split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
@@ -302,24 +305,26 @@ function renderDash() {
   $('#no-projects').classList.toggle('hidden', dashList.length > 0);
   $('#no-match').classList.toggle('hidden', !dashList.length || shown.length > 0);
   $('.dash-tools').classList.toggle('hidden', dashList.length < 2);
-  $('#dash-sub').textContent = dashList.length ? `${dashList.length} project${dashList.length === 1 ? '' : 's'} · ${dashList.filter((p) => p.owner === user.uid).length} owned by you` : '';
-  $('#project-list').innerHTML = shown.map((p) => {
-    const c = colorFor(p.id);
+  $('#dash-sub').textContent = `${dashList.length} projects`;
+  const entry = (p) => {
     const role = roleOf(p, myEmail());
-    const who = p.members.slice(0, 4).map((e) => `<span class="avatar xs" style="background:${colorFor(e).color}" title="${esc(e)}">${esc(initials(e.split('@')[0]))}</span>`).join('');
+    const mine = p.owner === user.uid;
+    const who = p.members.length < 2 ? '' : p.members.slice(0, 4).map((e) => `<span class="avatar xs" style="background:${colorFor(e).color}" title="${esc(e)}">${esc(initials(e.split('@')[0]))}</span>`).join('');
     return `
-      <li class="proj-card" style="--pc:${c.color}">
-        <span class="proj-icon" aria-hidden="true">${esc(initials(p.name) || '?')}</span>
-        <div class="proj-main">
-          <a href="#/p/${p.id}">${esc(p.name)}</a>
-          <span class="muted small">${p.owner === user.uid ? 'You own this' : `Owner: ${esc(p.ownerEmail || '')}`} · created ${whenText(tsMs(p.created))}</span>
-        </div>
-        <span class="proj-people">${who}${p.members.length > 4 ? `<span class="avatar xs more">+${p.members.length - 4}</span>` : ''}</span>
+      <li class="proj-card">
+        <a href="#/p/${p.id}" title="${esc(p.name)}">${esc(p.name)}</a>
+        ${mine ? '' : `<span class="proj-by muted small" title="Owner: ${esc(p.ownerEmail || '')}">${esc((p.ownerEmail || '').split('@')[0])}</span>`}
         ${role !== 'edit' ? `<span class="tag">${ROLE_LABEL[role]}</span>` : ''}
-        <span class="small muted members">${p.members.length} member${p.members.length === 1 ? '' : 's'}</span>
-        ${p.owner === user.uid ? `<button class="ghost icon-only del" data-del="${p.id}" title="Delete project"><svg class="i"><use href="#i-trash"/></svg></button>` : ''}
+        <span class="leader" aria-hidden="true"></span>
+        <span class="proj-people">${who}${p.members.length > 4 ? `<span class="avatar xs more">+${p.members.length - 4}</span>` : ''}</span>
+        <span class="proj-date small" title="Created">${whenText(tsMs(p.created))}</span>
+        ${mine ? `<button class="ghost icon-only del" data-del="${p.id}" title="Delete project"><svg class="i"><use href="#i-trash"/></svg></button>` : '<span class="del-gap"></span>'}
       </li>`;
-  }).join('');
+  };
+  const yours = shown.filter((p) => p.owner === user.uid);
+  const shared = shown.filter((p) => p.owner !== user.uid);
+  const head = (t) => (yours.length && shared.length ? `<li class="toc-head">${t}</li>` : '');
+  $('#project-list').innerHTML = [...(yours.length ? [head('Yours'), ...yours.map(entry)] : []), ...(shared.length ? [head('Shared with you'), ...shared.map(entry)] : [])].join('');
 }
 $('#dash-search').oninput = renderDash;
 function updateThemeButton() { $('#btn-theme use').setAttribute('href', settings.theme === 'dark' ? '#i-sun' : '#i-moon'); }
@@ -338,8 +343,6 @@ function showDash() {
   const av = $('#me-avatar');
   av.textContent = initials(displayName(user));
   av.style.background = colorFor(myEmail()).color;
-  const h = new Date().getHours();
-  $('#dash-hello').textContent = `Good ${h < 5 ? 'evening' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'}, ${displayName(user).split(/\s+/)[0]}`;
   loadAccess();
   stopDash();
   dashUnsub = onSnapshot(query(collection(db, 'projects'), where('members', 'array-contains', myEmail())), (snap) => {
@@ -389,9 +392,21 @@ $('#project-list').onclick = async (ev) => {
 // New project dialog with templates
 const newDlg = $('#new-dlg');
 let chosenTemplate = TEMPLATES[0].id;
-const TPL_ICON = { article: 'file-text', thesis: 'book', ieee: 'columns', beamer: 'monitor', cv: 'user', letter: 'mail', blank: 'file' };
+// little page drawings, so a template shows what it looks like
+const bars = (rows) => rows.map(([x, y, w, h = 1.5, o = 0.3]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" opacity="${o}"/>`).join('');
+const para = (x, y, w, n, last = 0.6) => Array.from({ length: n }, (_, i) => [x, y + i * 3.2, i === n - 1 ? w * last : w]);
+const TPL_ART = {
+  article: bars([[13, 8, 22, 2.4, 0.8], [17, 13, 14], ...para(8, 20, 32, 4), [8, 35, 12, 2, 0.8], ...para(8, 40, 32, 5)]),
+  thesis: bars([[10, 20, 28, 2.8, 0.8], [14, 25, 20, 2.8, 0.8], [20, 32, 8, 0.8, 0.8], [16, 37, 16], [18, 52, 12]]),
+  ieee: bars([[9, 7, 30, 2.4, 0.8], [15, 12, 18], ...para(7, 18, 16, 12), ...para(25, 18, 16, 12)]),
+  beamer: bars([[4, 17, 40, 5, 0.8], ...[27, 32, 37].flatMap((y, i) => [[8, y, 2, 2, 0.8], [13, y, 24 - i * 4]])]),
+  cv: bars([[8, 8, 20, 3, 0.8], [8, 13, 28], [8, 18, 32, 0.7, 0.8], ...[22, 33, 44].flatMap((y) => [[8, y, 7, 1.5, 0.8], ...para(18, y, 22, 3)])]),
+  letter: `${bars([[28, 8, 12], [28, 11.2, 9], [8, 18, 12], ...para(8, 25, 32, 5)])}<path d="M8 50c3-5 5-5 4 0s3 1 5-2 3 3 6 0" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>`,
+  blank: '',
+};
+const tplArt = (id) => `<svg viewBox="0 0 48 60" aria-hidden="true"><rect class="page" ${id === 'beamer' ? 'x="0.5" y="13.5" width="47" height="33"' : 'x="3.5" y="0.5" width="41" height="59"'}/><g fill="currentColor">${TPL_ART[id] || ''}</g></svg>`;
 $('#template-list').innerHTML = TEMPLATES.map((t) => `
-  <button type="button" class="tpl" data-tpl="${t.id}"><span class="tpl-ic"><svg class="i"><use href="#i-${TPL_ICON[t.id] || 'file'}"/></svg></span><b>${esc(t.title)}</b><span class="muted small">${esc(t.desc)}</span></button>`).join('');
+  <button type="button" class="tpl" data-tpl="${t.id}"><span class="tpl-art">${tplArt(t.id)}</span><b>${esc(t.title)}</b><span class="muted small">${esc(t.desc)}</span></button>`).join('');
 $('#template-list').onclick = (ev) => {
   const b = ev.target.closest('[data-tpl]');
   if (!b) return;
@@ -685,8 +700,8 @@ const hl = (c) => HighlightStyle.define([
   { tag: t.emphasis, fontStyle: 'italic' },
   { tag: t.invalid, color: '#e5484d' },
 ]);
-const LIGHT_HL = hl({ cmd: '#6d28d9', kw: '#c026d3', env: '#0f766e', br: '#64748b', com: '#94a3b8', num: '#c2410c', str: '#15803d', math: '#1d4ed8' });
-const DARK_HL = hl({ cmd: '#b4a5ff', kw: '#f0abfc', env: '#5eead4', br: '#7c8499', com: '#6b7280', num: '#fdba74', str: '#86efac', math: '#93c5fd' });
+const LIGHT_HL = hl({ cmd: '#1b4bc2', kw: '#7a2f8f', env: '#0b6b5e', br: '#7b818c', com: '#757c88', num: '#9a4a06', str: '#3f7320', math: '#7a2f8f' });
+const DARK_HL = hl({ cmd: '#9db9ff', kw: '#dba6ec', env: '#78d3c0', br: '#868d99', com: '#858c98', num: '#eeb27d', str: '#a9d38c', math: '#dba6ec' });
 const themeExt = () => (settings.theme === 'dark'
   ? [editorChrome(true), syntaxHighlighting(DARK_HL)]
   : [editorChrome(false), syntaxHighlighting(LIGHT_HL)]);
@@ -1467,7 +1482,7 @@ function renderFiles() {
       const base = F.name.split('/').pop();
       const icon = ic(F.binary ? (F.largeText ? 'file-text' : F.mime === 'application/pdf' || !isImageName(F.name) ? 'file' : 'image') : ext(F.name) === 'bib' ? 'book' : 'file-text', 'ftype');
       html.push(`<li data-fid="${F.fid}" class="${F.fid === P.active ? 'active' : ''}" style="--d:${depth}">
-        <span class="fname">${F.fid === mainFid ? ic('star', 'fill star ftype') : icon} ${esc(base)}</span>
+        <span class="fname" title="${F.fid === mainFid ? `${esc(F.name)} (main file: the one that is compiled)` : esc(F.name)}">${F.fid === mainFid ? ic('star', 'fill star ftype') : icon} ${esc(base)}</span>
         ${ro ? '' : `<span class="acts">
           ${F.fid === mainFid || ext(F.name) !== 'tex' ? '' : `<button data-act="main" title="Make main file">${ic('star')}</button>`}
           <button data-act="rename" title="Rename / move">${ic('pencil')}</button>

@@ -608,10 +608,10 @@ async function handleInvite(req, res) {
     const role = list('viewers').includes(email) ? 'view' : list('commenters').includes(email) ? 'comment' : 'edit';
     const text = `${inviter} (${user.email}) invited you to ${ROLE_TEXT[role]} the LaTeX project "${name}" on TeXTogether.\n\nOpen the project: ${link}\n\nSign in with Google, or create an account using this email address (${email}).\n`;
     const html = `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px;color:#1f2328">
-<h2 style="color:#138a4b;margin:0 0 16px">TeXTogether</h2>
+<h2 style="color:#1b4bc2;margin:0 0 16px">TeXTogether</h2>
 <p style="font-size:15px"><b>${escHtml(inviter)}</b> (${escHtml(user.email)}) invited you to <b>${ROLE_TEXT[role]}</b> the LaTeX project</p>
 <p style="font-size:18px;font-weight:bold;margin:8px 0 20px">${escHtml(name)}</p>
-<p><a href="${escHtml(link)}" style="background:#138a4b;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block;font-weight:bold">Open project</a></p>
+<p><a href="${escHtml(link)}" style="background:#1b4bc2;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block;font-weight:bold">Open project</a></p>
 <p style="font-size:13px;color:#667085;margin-top:24px">Sign in with Google, or create an account using this email address (${escHtml(email)}). If you weren't expecting this, you can ignore this email.</p>
 </div>`;
     try {
@@ -672,11 +672,11 @@ async function handleNotify(req, res) {
     const isAuthor = q.kind === 'reply' && email === String(c.byEmail || '').toLowerCase() && !text.toLowerCase().includes(`@${email.split('@')[0]}`);
     const what = isAuthor ? 'replied to your comment' : q.kind === 'reply' ? 'mentioned you in a reply' : 'mentioned you in a comment';
     const html = `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px;color:#1f2328">
-<h2 style="color:#138a4b;margin:0 0 16px">TeXTogether</h2>
+<h2 style="color:#1b4bc2;margin:0 0 16px">TeXTogether</h2>
 <p style="font-size:15px"><b>${escHtml(who)}</b> ${what} on <b>${escHtml(name)}</b>:</p>
 ${quote ? `<p style="border-left:3px solid #d0d5dd;padding-left:10px;color:#667085;font-size:13px">${escHtml(quote)}</p>` : ''}
 <p style="font-size:15px;background:#f6f7f9;padding:10px 12px;border-radius:6px">${escHtml(text)}</p>
-<p><a href="${escHtml(link)}" style="background:#138a4b;color:#fff;text-decoration:none;padding:10px 20px;border-radius:6px;display:inline-block;font-weight:bold">Open project</a></p>
+<p><a href="${escHtml(link)}" style="background:#1b4bc2;color:#fff;text-decoration:none;padding:10px 20px;border-radius:6px;display:inline-block;font-weight:bold">Open project</a></p>
 </div>`;
     try {
       const info = await mailer.sendMail({ from: { name: `${who} via TeXTogether`, address: MAIL_FROM }, replyTo: user.email, to: email, subject: `${who} ${what} on "${name}"`, text: `${who} ${what} on "${name}":\n\n${quote ? `> ${quote}\n\n` : ''}${text}\n\nOpen the project: ${link}\n`, html });
