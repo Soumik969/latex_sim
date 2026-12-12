@@ -299,32 +299,150 @@ function whenText(ms) {
   return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: new Date(ms).getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 }
 let dashList = [];
+let shareOnOpen = null; // project to open with the share dialog showing
+let dashFilter = 'all'; // all, mine, shared
+const picked = new Set(); // ticked project ids
+const nick = (email) => (email || '').split('@')[0];
+const isMine = (p) => p.owner === user.uid;
+// projects from before "last modified" was recorded fall back to the day they were created
+const modifiedMs = (p) => tsMs(p.updated === undefined ? p.created : p.updated);
+$('#dash-sort').value = localStorage.getItem('tt-sort') || 'when';
+if (!$('#dash-sort').value) $('#dash-sort').value = 'when';
 function renderDash() {
   const q = $('#dash-search').value.trim().toLowerCase();
-  const shown = dashList.filter((p) => !q || p.name.toLowerCase().includes(q) || (p.ownerEmail || '').toLowerCase().includes(q));
+  const groups = { all: dashList, mine: dashList.filter(isMine), shared: dashList.filter((p) => !isMine(p)) };
+  const newest = (a, b) => modifiedMs(b) - modifiedMs(a);
+  const text = (f) => (a, b) => f(a).localeCompare(f(b), undefined, { numeric: true }) || newest(a, b);
+  const shown = groups[dashFilter]
+    .filter((p) => !q || p.name.toLowerCase().includes(q) || (p.ownerEmail || '').toLowerCase().includes(q))
+    .sort({ when: newest, name: text((p) => p.name.toLowerCase()), owner: text((p) => (isMine(p) ? '' : nick(p.ownerEmail))) }[$('#dash-sort').value]);
+  for (const b of document.querySelectorAll('#dash-nav button')) {
+    b.classList.toggle('on', b.dataset.f === dashFilter);
+    b.ariaPressed = String(b.dataset.f === dashFilter);
+    b.querySelector('span').textContent = groups[b.dataset.f].length;
+  }
+  for (const id of picked) if (!shown.some((p) => p.id === id)) picked.delete(id);
   $('#no-projects').classList.toggle('hidden', dashList.length > 0);
   $('#no-match').classList.toggle('hidden', !dashList.length || shown.length > 0);
-  $('.dash-tools').classList.toggle('hidden', dashList.length < 2);
-  $('#dash-sub').textContent = `${dashList.length} projects`;
-  const entry = (p) => {
+  $('#project-table').classList.toggle('hidden', !shown.length);
+  $('#dash-sub').textContent = shown.length ? `${shown.length} of ${dashList.length} project${dashList.length === 1 ? '' : 's'}` : '';
+  const face = (e, owner) => `<span class="face" title="${esc(e)}${owner ? ' (owner)' : ''}">${owner ? ic('crown') : ''}<span class="avatar" style="background:${colorFor(e).color}">${esc(initials(nick(e)))}</span></span>`;
+  $('#project-list').innerHTML = shown.map((p) => {
     const role = roleOf(p, myEmail());
-    const mine = p.owner === user.uid;
-    const who = p.members.length < 2 ? '' : p.members.slice(0, 4).map((e) => `<span class="avatar xs" style="background:${colorFor(e).color}" title="${esc(e)}">${esc(initials(e.split('@')[0]))}</span>`).join('');
+    const people = [p.ownerEmail || '', ...(p.members || []).filter((e) => e !== p.ownerEmail)];
+    const ms = modifiedMs(p);
+    const by = p.updated === undefined ? 'created' : p.updatedBy ? `by ${p.updatedBy === myEmail() ? 'you' : nick(p.updatedBy)}` : '';
     return `
-      <li class="proj-card">
-        <a href="#/p/${p.id}" title="${esc(p.name)}">${esc(p.name)}</a>
-        ${mine ? '' : `<span class="proj-by muted small" title="Owner: ${esc(p.ownerEmail || '')}">${esc((p.ownerEmail || '').split('@')[0])}</span>`}
-        ${role !== 'edit' ? `<span class="tag">${ROLE_LABEL[role]}</span>` : ''}
-        <span class="leader" aria-hidden="true"></span>
-        <span class="proj-people">${who}${p.members.length > 4 ? `<span class="avatar xs more">+${p.members.length - 4}</span>` : ''}</span>
-        <span class="proj-date small" title="Created">${whenText(tsMs(p.created))}</span>
-        ${mine ? `<button class="ghost icon-only del" data-del="${p.id}" title="Delete project"><svg class="i"><use href="#i-trash"/></svg></button>` : '<span class="del-gap"></span>'}
-      </li>`;
-  };
-  const yours = shown.filter((p) => p.owner === user.uid);
-  const shared = shown.filter((p) => p.owner !== user.uid);
-  const head = (t) => (yours.length && shared.length ? `<li class="toc-head">${t}</li>` : '');
-  $('#project-list').innerHTML = [...(yours.length ? [head('Yours'), ...yours.map(entry)] : []), ...(shared.length ? [head('Shared with you'), ...shared.map(entry)] : [])].join('');
+      <tr class="proj-card" data-pid="${p.id}">
+        <td class="c-pick"><input type="checkbox" aria-label="Select ${esc(p.name)}" ${picked.has(p.id) ? 'checked' : ''}></td>
+        <td class="c-title"><a href="#/p/${p.id}" title="${esc(p.name)}">${esc(p.name)}</a>${role !== 'edit' ? `<span class="tag">${ROLE_LABEL[role]}</span>` : ''}</td>
+        <td class="c-people">${people.slice(0, 4).map((e, i) => face(e, i === 0)).join('')}${people.length > 4 ? `<span class="muted">+${people.length - 4}</span>` : ''}</td>
+        <td class="c-when" title="${esc(new Date(ms).toLocaleString())}">${esc(agoText(ms))} <small>${esc(by)}</small></td>
+        <td class="c-acts"><button class="icon" data-menu title="More options" aria-label="Options for ${esc(p.name)}" aria-haspopup="true">${ic('dots')}</button></td>
+      </tr>`;
+  }).join('');
+  renderPicked(shown.length);
+}
+// "3 hours ago", "4 days ago", then the date
+function agoText(ms) {
+  const s = (Date.now() - ms) / 1000;
+  const say = (n, unit) => `${Math.floor(n)} ${unit}${Math.floor(n) === 1 ? '' : 's'} ago`;
+  if (s < 60) return 'just now';
+  if (s < 3600) return say(s / 60, 'minute');
+  if (s < 86400) return say(s / 3600, 'hour');
+  if (s < 14 * 86400) return say(s / 86400, 'day');
+  return whenText(ms);
+}
+function renderPicked(total = document.querySelectorAll('.proj-card').length) {
+  const all = $('#pick-all');
+  all.checked = picked.size > 0 && picked.size === total;
+  all.indeterminate = picked.size > 0 && picked.size < total;
+  $('#pick-none').classList.toggle('hidden', picked.size > 0);
+  $('#pick-bar').classList.toggle('hidden', !picked.size);
+  $('#pick-bar b').textContent = `${picked.size} selected`;
+}
+$('#pick-all').onchange = (e) => {
+  picked.clear();
+  document.querySelectorAll('.proj-card').forEach((r) => { if (e.target.checked) picked.add(r.dataset.pid); r.querySelector('input').checked = e.target.checked; });
+  renderPicked();
+};
+$('#pick-clear').onclick = () => { picked.clear(); renderDash(); };
+$('#pick-zip').onclick = (e) => zipProjects(e.currentTarget, dashList.filter((p) => picked.has(p.id)), 'TeXTogether-projects');
+$('#dash-nav').onclick = (ev) => {
+  const b = ev.target.closest('button');
+  if (b) { dashFilter = b.dataset.f; renderDash(); }
+};
+$('#dash-sort').onchange = (e) => { localStorage.setItem('tt-sort', e.target.value); renderDash(); };
+
+// ---------- Small pop-up menus ----------
+let menuFrom = null; // the button whose menu is open
+function closeMenu(focus = false) {
+  if (!menuFrom) return;
+  document.querySelectorAll('.menu').forEach((m) => m.classList.add('hidden'));
+  menuFrom.classList.remove('on');
+  if (focus) menuFrom.focus();
+  menuFrom = null;
+}
+function openMenu(menu, btn) {
+  const same = menuFrom === btn;
+  closeMenu();
+  if (same) return;
+  menuFrom = btn;
+  btn.classList.add('on');
+  menu.classList.remove('hidden');
+  placeMenu();
+  menu.querySelector('button:not(.hidden)')?.focus({ focusVisible: false, preventScroll: true });
+}
+function placeMenu() {
+  const menu = document.querySelector('.menu:not(.hidden)');
+  if (!menuFrom || !menu) return;
+  const r = menuFrom.getBoundingClientRect();
+  if (r.bottom < 0 || r.top > innerHeight) return closeMenu(); // its button scrolled away
+  const below = r.bottom + 4 + menu.offsetHeight < innerHeight - 8;
+  menu.style.top = `${below ? r.bottom + 4 : Math.max(8, r.top - 4 - menu.offsetHeight)}px`;
+  menu.style.left = `${Math.max(8, Math.min(r.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8))}px`;
+}
+document.addEventListener('pointerdown', (e) => { if (menuFrom && !e.target.closest('.menu') && !menuFrom.contains(e.target)) closeMenu(); });
+document.addEventListener('keydown', (e) => {
+  if (!menuFrom) return;
+  if (e.key === 'Escape') closeMenu(true);
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  e.preventDefault();
+  const items = [...document.querySelectorAll('.menu:not(.hidden) button:not(.hidden)')];
+  items.at((items.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1)) % items.length).focus();
+});
+$('#view-dash').addEventListener('scroll', placeMenu, { passive: true });
+window.addEventListener('resize', () => closeMenu());
+window.addEventListener('hashchange', () => closeMenu());
+$('#btn-me').onclick = (e) => openMenu($('#me-menu'), e.currentTarget);
+$('#me-menu').addEventListener('click', (e) => { if (e.target.closest('button')) closeMenu(); });
+let rowPid = null;
+function openRowMenu(p, btn) {
+  const item = (act, icon, label, cls = '') => `<button data-act="${act}" class="${cls}">${ic(icon)}${label}</button>`;
+  const edit = roleOf(p, myEmail()) === 'edit';
+  rowPid = p.id;
+  $('#row-menu').innerHTML = item('open', 'arrow-right', 'Open') + (edit ? item('rename', 'pencil', 'Rename') : '') + item('zip', 'download', 'Download as .zip')
+    + (edit ? item('invite', 'user-plus', 'Invite collaborators') : '') + '<hr>' + (isMine(p) ? item('delete', 'trash', 'Delete', 'danger') : item('leave', 'logout', 'Leave project', 'danger'));
+  openMenu($('#row-menu'), btn);
+}
+// several projects become one zip with a folder for each
+async function zipProjects(btn, list, name) {
+  btn.disabled = true;
+  try {
+    const all = {};
+    const used = new Set();
+    for (let i = 0; i < list.length; i++) {
+      toast(`Preparing ${i + 1}/${list.length}: ${list[i].name}…`, 60000);
+      const base = safeName(list[i].name || list[i].id);
+      let folder = base;
+      for (let n = 2; used.has(folder); n++) folder = `${base}-${n}`;
+      used.add(folder);
+      for (const [path, bytes] of Object.entries(await readProjectFiles(list[i].id))) all[list.length > 1 ? `${folder}/${path}` : path] = bytes;
+    }
+    downloadBlob(new Blob([zipSync(all, { level: 6 })], { type: 'application/zip' }), `${list.length > 1 ? name : safeName(list[0].name)}.zip`);
+    toast(`Downloaded ${list.length === 1 ? list[0].name : `${list.length} projects`}.`);
+  } catch (e) { toast(`Download failed: ${niceError(e)}`, 8000); }
+  btn.disabled = false;
 }
 $('#dash-search').oninput = renderDash;
 function updateThemeButton() { $('#btn-theme use').setAttribute('href', settings.theme === 'dark' ? '#i-sun' : '#i-moon'); }
@@ -359,16 +477,42 @@ async function deleteAll(docs) {
   }
 }
 
-$('#project-list').onclick = async (ev) => {
-  const del = ev.target.closest('[data-del]');
-  if (!del) {
-    // the whole card opens the project
-    const card = ev.target.closest('.proj-card');
-    if (card && !ev.target.closest('a')) card.querySelector('a').click();
+$('#project-list').onclick = (ev) => {
+  const row = ev.target.closest('.proj-card');
+  const p = dashList.find((x) => x.id === row?.dataset.pid);
+  if (!p) return;
+  const btn = ev.target.closest('[data-menu]');
+  if (btn) return openRowMenu(p, btn);
+  if (ev.target.closest('.c-pick')) {
+    const box = row.querySelector('input');
+    if (ev.target !== box) box.checked = !box.checked;
+    picked[box.checked ? 'add' : 'delete'](p.id);
+    return renderPicked();
+  }
+  if (!ev.target.closest('a')) row.querySelector('a').click(); // the whole row opens the project
+};
+$('#row-menu').onclick = async (ev) => {
+  const btn = ev.target.closest('[data-act]');
+  const p = dashList.find((x) => x.id === rowPid);
+  if (!btn || !p) return;
+  closeMenu();
+  const { act } = btn.dataset;
+  const pid = p.id;
+  const pname = p.name;
+  if (act === 'open') { location.hash = `#/p/${pid}`; return; }
+  if (act === 'invite') { shareOnOpen = pid; location.hash = `#/p/${pid}`; return; }
+  if (act === 'zip') { zipProjects(btn, [p]); return; }
+  if (act === 'rename') {
+    const n = prompt('Rename project', pname)?.trim();
+    if (n && n !== pname) updateDoc(projDoc(pid), { name: n.slice(0, 200) }).catch((e) => toast(niceError(e)));
     return;
   }
-  const pid = del.dataset.del;
-  const pname = del.closest('li')?.querySelector('a')?.textContent || '';
+  if (act === 'leave') {
+    if (!confirm(`Leave "${pname}"? You lose access until someone invites you again.`)) return;
+    const me = myEmail();
+    updateDoc(projDoc(pid), { members: arrayRemove(me), viewers: arrayRemove(me), commenters: arrayRemove(me) }).catch((e) => toast(niceError(e)));
+    return;
+  }
   const typed = prompt(`Delete "${pname}" for everyone? This cannot be undone.\n\nTip: download a backup first (Back up all projects).\n\nType the project name to confirm:`);
   if (typed == null) return;
   if (typed.trim() !== pname.trim()) return toast('The name did not match, so nothing was deleted.');
@@ -392,21 +536,20 @@ $('#project-list').onclick = async (ev) => {
 // New project dialog with templates
 const newDlg = $('#new-dlg');
 let chosenTemplate = TEMPLATES[0].id;
-// little page drawings, so a template shows what it looks like
-const bars = (rows) => rows.map(([x, y, w, h = 1.5, o = 0.3]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" opacity="${o}"/>`).join('');
-const para = (x, y, w, n, last = 0.6) => Array.from({ length: n }, (_, i) => [x, y + i * 3.2, i === n - 1 ? w * last : w]);
-const TPL_ART = {
-  article: bars([[13, 8, 22, 2.4, 0.8], [17, 13, 14], ...para(8, 20, 32, 4), [8, 35, 12, 2, 0.8], ...para(8, 40, 32, 5)]),
-  thesis: bars([[10, 20, 28, 2.8, 0.8], [14, 25, 20, 2.8, 0.8], [20, 32, 8, 0.8, 0.8], [16, 37, 16], [18, 52, 12]]),
-  ieee: bars([[9, 7, 30, 2.4, 0.8], [15, 12, 18], ...para(7, 18, 16, 12), ...para(25, 18, 16, 12)]),
-  beamer: bars([[4, 17, 40, 5, 0.8], ...[27, 32, 37].flatMap((y, i) => [[8, y, 2, 2, 0.8], [13, y, 24 - i * 4]])]),
-  cv: bars([[8, 8, 20, 3, 0.8], [8, 13, 28], [8, 18, 32, 0.7, 0.8], ...[22, 33, 44].flatMap((y) => [[8, y, 7, 1.5, 0.8], ...para(18, y, 22, 3)])]),
-  letter: `${bars([[28, 8, 12], [28, 11.2, 9], [8, 18, 12], ...para(8, 25, 32, 5)])}<path d="M8 50c3-5 5-5 4 0s3 1 5-2 3 3 6 0" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>`,
-  blank: '',
-};
-const tplArt = (id) => `<svg viewBox="0 0 48 60" aria-hidden="true"><rect class="page" ${id === 'beamer' ? 'x="0.5" y="13.5" width="47" height="33"' : 'x="3.5" y="0.5" width="41" height="59"'}/><g fill="currentColor">${TPL_ART[id] || ''}</g></svg>`;
+// pictures are the templates' own first pages (templates/*.webp)
+const tplArt = (id) => (id === 'blank' ? ic('plus') : `<img src="templates/${id}.webp" alt="" loading="lazy" class="${id}">`);
 $('#template-list').innerHTML = TEMPLATES.map((t) => `
-  <button type="button" class="tpl" data-tpl="${t.id}"><span class="tpl-art">${tplArt(t.id)}</span><b>${esc(t.title)}</b><span class="muted small">${esc(t.desc)}</span></button>`).join('');
+  <button type="button" class="tpl" data-tpl="${t.id}"><span class="sheet-pic">${tplArt(t.id)}</span><b>${esc(t.title)}</b><span class="muted small">${esc(t.desc)}</span></button>`).join('');
+const start = (attr, pic, title, sub) => `<button class="start" ${attr}><span class="sheet-pic">${pic}</span><b>${esc(title)}</b><span>${esc(sub)}</span></button>`;
+const byId = (id) => TEMPLATES.find((t) => t.id === id);
+$('#start-list').innerHTML = start('data-tpl="blank"', tplArt('blank'), 'Blank project', 'Empty document') + start('data-zip', ic('upload'), 'From a .zip', 'Overleaf or your computer')
+  + ['thesis', 'article', 'cv', 'ieee', 'beamer', 'letter'].map((id) => start(`data-tpl="${id}"`, tplArt(id), byId(id).title, 'Template')).join('');
+$('#start-list').onclick = (ev) => {
+  const b = ev.target.closest('.start');
+  if (!b) return;
+  if (b.dataset.tpl) { chosenTemplate = b.dataset.tpl; $('#btn-new').click(); } else $('#btn-import').click();
+};
+$('#btn-more-starts').onclick = () => { $('#start-list').classList.add('all'); $('#btn-more-starts').classList.add('hidden'); };
 $('#template-list').onclick = (ev) => {
   const b = ev.target.closest('[data-tpl]');
   if (!b) return;
@@ -561,6 +704,7 @@ async function loadAccess() {
   const allowed = !ACCESS || ACCESS.open || ACCESS.admins.includes(me) || ACCESS.emails.includes(me) || ACCESS.domains.includes(me.split('@')[1]);
   $('#btn-team').classList.toggle('hidden', !!ACCESS && !ACCESS.admins.includes(me));
   $('#not-allowed').classList.toggle('hidden', allowed);
+  $('#starts').classList.toggle('hidden', !allowed);
   $('#btn-new').disabled = !allowed;
   $('#btn-import').disabled = !allowed;
 }
@@ -750,6 +894,10 @@ function openProject(pid) {
     if (!s.exists()) return denied();
     const prevTrack = p.meta?.track;
     p.meta = s.data();
+    // nothing to redraw when only the "last modified" stamp moved
+    const key = JSON.stringify({ ...p.meta, updated: 0, updatedBy: 0 });
+    if (p.metaKey === key) return;
+    p.metaKey = key;
     if (!p.meta.members.includes(myEmail())) return denied();
     const role = roleOf(p.meta, myEmail());
     const ro = role !== 'edit';
@@ -768,6 +916,7 @@ function openProject(pid) {
     renderFiles();
     renderMembers();
     if (p.panel === 'review' || p.panel === 'settings') renderPanel();
+    if (shareOnOpen === pid) { shareOnOpen = null; $('#btn-share').click(); }
   }, denied));
 }
 
@@ -890,6 +1039,7 @@ function closeProject() {
   clearInterval(p.onlineTimer);
   if (p.view) p.view.destroy();
   p.files.forEach((F) => F.destroy());
+  touchProject(p, true);
   if (p.presRef) deleteDoc(p.presRef).catch(() => {});
   if (p.pdfUrl) URL.revokeObjectURL(p.pdfUrl);
   $('#editor').innerHTML = '';
@@ -910,6 +1060,21 @@ function closeProject() {
 const FLUSH_MS = 1000;
 const COMPACT_AT = 100;
 const AUTO_VERSION_MS = 10 * 60_000;
+
+// "Last modified" on the projects page: written on the first edit, then at most every 5 minutes, and when you leave.
+const TOUCH_MS = 5 * 60_000;
+function touchProject(p, leaving = false) {
+  if (p.readOnly) return;
+  const now = Date.now();
+  if (!leaving) p.unstamped = now; // time of the latest edit that isn't recorded yet
+  if (!p.unstamped || (!leaving && now - (p.touched || 0) < TOUCH_MS)) return;
+  // a teammate may have edited after my last change
+  if (!leaving || !p.meta?.updated || tsMs(p.meta.updated) < p.unstamped) {
+    updateDoc(projDoc(p.pid), { updated: leaving ? new Date(p.unstamped) : serverTimestamp(), updatedBy: myEmail() }).catch(() => {});
+  }
+  p.unstamped = 0;
+  p.touched = now;
+}
 
 function startFileSync(p, fid, name) {
   const ydoc = new Y.Doc();
@@ -934,6 +1099,7 @@ function startFileSync(p, fid, name) {
     SAVE.inflight++;
     SAVE.since ||= Date.now();
     renderSave();
+    touchProject(p);
     setDoc(r, { u: Bytes.fromUint8Array(u), t: serverTimestamp() })
       .then(() => { if (SAVE.errorFile === F) { SAVE.error = null; SAVE.errorFile = null; } })
       .catch((e) => {
@@ -1740,26 +1906,9 @@ async function readProjectFiles(pid) {
   }
   return files;
 }
-$('#btn-backup-all').onclick = async () => {
-  const btn = $('#btn-backup-all');
-  btn.disabled = true;
-  try {
-    const list = (await getDocs(query(collection(db, 'projects'), where('members', 'array-contains', myEmail())))).docs;
-    const all = {};
-    const used = new Set();
-    for (let i = 0; i < list.length; i++) {
-      const name = list[i].data().name || list[i].id;
-      toast(`Backing up ${i + 1}/${list.length}: ${name}…`, 60000);
-      let folder = safeName(name);
-      for (let n = 2; used.has(folder); n++) folder = `${safeName(name)}-${n}`;
-      used.add(folder);
-      const files = await readProjectFiles(list[i].id);
-      for (const [p, b] of Object.entries(files)) all[`${folder}/${p}`] = b;
-    }
-    downloadBlob(new Blob([zipSync(all, { level: 6 })], { type: 'application/zip' }), `TeXTogether-backup-${new Date().toISOString().slice(0, 10)}.zip`);
-    toast(`Backed up ${list.length} project(s).`);
-  } catch (e) { toast(`Backup failed: ${niceError(e)}`, 8000); }
-  btn.disabled = false;
+$('#btn-backup-all').onclick = (e) => {
+  if (!dashList.length) return toast('There are no projects to back up yet.');
+  zipProjects(e.currentTarget, dashList, `TeXTogether-backup-${new Date().toISOString().slice(0, 10)}`);
 };
 
 // ---------- GitHub sync ----------
