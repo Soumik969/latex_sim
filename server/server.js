@@ -723,6 +723,10 @@ let texVersion = '';
   else if (mk.code !== 0) console.error(`\n✗ latexmk does not run: ${mk.out.trim().split('\n').slice(-1)[0] || 'not found'}\n  latexmk needs Perl. TeX Live and MacTeX include it; with MiKTeX install Strawberry Perl (https://strawberryperl.com/) and restart.\n`);
   else console.log(`✓ Found ${texVersion}`);
 })();
+server.on('error', (e) => {
+  if (LOCAL && e.code === 'EADDRINUSE') { console.log(`\nThe compiler is already running on this computer (port ${PORT}). You can close this window.\n`); process.exit(0); }
+  throw e;
+});
 server.listen(PORT, HOST, () => {
   if (LOCAL) {
     console.log(`\nTeXTogether local compiler is running at http://127.0.0.1:${PORT}`);

@@ -75,7 +75,9 @@ Anyone can run this compiler on their own laptop and turn on **Settings → Comp
 4. In the `server` folder, double-click **`start-local.cmd`** (Windows) or **`start-local.command`** (Mac; right-click → Open the first time), or run `./start-local.sh` / `npm install && npm run local`. Keep the window open.
 5. In the website, open **Settings** (the sliders button at the top right) and switch on **Compile on this computer**. If the browser asks whether the site may use apps on this device, choose **Allow**. The status bar then shows *This computer*; click it to switch back and forth.
 
-**Updating:** download the zip again (step 3), close the old compiler window, and start `start-local` from the new `server` folder.
+**Start it automatically (Windows):** in the `server` folder, double-click **`autostart-on.cmd`** once instead of step 4. It copies the compiler to `%LOCALAPPDATA%\TeXTogether`, starts it without a window, and puts a shortcut in your Startup folder so it starts every time you sign in. It needs no administrator rights. **`autostart-off.cmd`** stops it and removes both.
+
+**Updating:** download the zip again (step 3), close the old compiler window, and start `start-local` from the new `server` folder. With automatic start, run `autostart-on.cmd` from the new folder instead.
 
 **Why is a compile slow?** Click the compile time in the status bar (for example *Compiled in 4.1 s*). It shows how long each part took (each LaTeX run separately), how many times LaTeX ran and why (for example `main.aux` kept changing), the PDF's size, whether slow images were sped up, and whether the cached preamble was used and, if not, why. Compiling again without changes doesn't run LaTeX at all. XeLaTeX and LuaLaTeX never use the preamble cache, so pdfLaTeX is usually fastest. With many pictures, turn on *Fast preview* while writing.
 

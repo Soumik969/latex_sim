@@ -14,7 +14,7 @@ A free, collaborative LaTeX editor for your team, hosted on **GitHub Pages**: ht
 - **Autocomplete**: `\cite{` suggests keys from your `.bib` files, `\ref{` suggests labels, `\begin{` inserts whole environments (figure, table, align, …), plus about 150 commands, your own `\newcommand`s, file names and images.
 - **Paste or drop an image** straight into the editor: it's uploaded to `figures/` and a figure block is inserted.
 - **Save status** at the top ("Saved", "Saving…", "Offline: changes are kept on this device").
-- Spell check, **grammar check** (LanguageTool), word count, dark mode, font size, **Vim** keybindings, find & replace.
+- Spell check, **grammar check** (LanguageTool), word count, dark mode, **choice of editor font** and size, **Vim** keybindings, find & replace.
 - Works on **phones**: one pane at a time (Files · Editor · PDF).
 
 **Compiling**
@@ -73,7 +73,7 @@ Site: `https://soumik969.github.io/latex_sim/`
 - **Track changes:** **Review** → switch on *Track changes*. Everyone's edits become suggestions; accept or reject each one, or all at once.
 - **History:** **History** → click a version to see what changed, then *Restore* it.
 - **Share:** **Share** → enter emails → choose *Can edit*, *Can comment* or *Can view* → **Add & invite** → **Send with Gmail**. Any editor can invite people. Only the owner can change roles, remove people or delete the project.
-- **Settings:** main file, compiler, auto-compile, Fast preview, where to compile, theme, font size, keybindings, spell check, word count, grammar check, download PDF or source `.zip`, GitHub backup, keyboard shortcuts.
+- **Settings:** main file, compiler, auto-compile, Fast preview, where to compile, theme, editor font and size, keybindings, spell check, word count, grammar check, download PDF or source `.zip`, GitHub backup, keyboard shortcuts.
 - **Layout:** drag any divider; drag a pane almost shut to hide it and drag it back to show it; double-click a divider to reset it. The two panel buttons at the top (left of the title and far right) hide or show the file tree and the PDF. Click **Files** or **Outline** to collapse that section. On a Mac, use ⌘ instead of Ctrl.
 - **Which file compiles:** the open file if it is a complete document (has `\documentclass`), otherwise the main file (marked with a star). The status bar shows which one.
 - **Team access** (dashboard → **Team access**): the first person to open it becomes its admin. Turn off "Anyone can create projects", then list allowed domains and emails. People who aren't allowed can still open projects they're invited to. **Set this up right after deploying**, before anyone else claims it.

@@ -95,11 +95,36 @@ const safeName = (s) => s.replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || '
 
 // ---------- Settings (per browser) ----------
 const settings = Object.assign(
-  { theme: 'light', fontSize: 14, spell: true, keys: 'default', auto: false },
+  { theme: 'light', fontSize: 14, font: '', customFont: '', spell: true, keys: 'default', auto: false },
   JSON.parse(localStorage.getItem('tt-settings') || '{}'),
 );
 const saveSettings = () => localStorage.setItem('tt-settings', JSON.stringify(settings));
 document.body.classList.toggle('dark', settings.theme === 'dark');
+
+// ---------- Editor font ----------
+// Fonts marked web are loaded from Google Fonts when chosen; the others come with the computer.
+const FONTS = [
+  ['Code fonts', [['JetBrains Mono', 'web'], ['Fira Code', 'web'], ['Source Code Pro', 'web'], ['IBM Plex Mono', 'web'], ['Roboto Mono', 'web'], ['Inconsolata', 'web'], ['Consolas'], ['Courier New']]],
+  ['Reading fonts', [['Inter', 'web'], ['Atkinson Hyperlegible', 'web'], ['Lora', 'web'], ['Merriweather', 'web'], ['Georgia'], ['Times New Roman'], ['Arial']]],
+];
+const editorFont = () => (settings.font === 'custom' ? settings.customFont : settings.font).replace(/[^\p{L}\p{N} ._-]/gu, '').trim();
+const isWebFont = (name) => FONTS.some(([, list]) => list.some(([n, web]) => n === name && web));
+async function applyFont() {
+  const name = editorFont();
+  if (name) document.documentElement.style.setProperty('--editor-font', `"${name}", var(--mono)`);
+  else document.documentElement.style.removeProperty('--editor-font');
+  reconfigureEditor(); // measure the text again
+  if (!isWebFont(name)) return;
+  const id = `font-${name.replace(/ /g, '-')}`;
+  if (!document.getElementById(id)) {
+    const link = Object.assign(document.createElement('link'), { id, rel: 'stylesheet', href: `https://fonts.googleapis.com/css2?family=${name.replace(/ /g, '+')}:wght@400;700&display=swap` });
+    const loaded = new Promise((resolve) => { link.onload = link.onerror = resolve; });
+    document.head.append(link);
+    await loaded;
+  }
+  await Promise.all([400, 700].map((w) => document.fonts.load(`${w} 14px "${name}"`))).catch(() => {});
+  if (editorFont() === name) reconfigureEditor(); // the letters have a new width now
+}
 
 // ---------- Firebase setup ----------
 const cfg = window.FIREBASE_CONFIG;
@@ -2854,10 +2879,10 @@ function renderSettings(body) {
             <li>Install <b>LaTeX</b>: <a href="https://tug.org/texlive/" target="_blank" rel="noopener">TeX Live</a> (Windows/Linux), <a href="https://tug.org/mactex/" target="_blank" rel="noopener">MacTeX</a> (Mac) or <a href="https://miktex.org/" target="_blank" rel="noopener">MiKTeX</a> (then also <a href="https://strawberryperl.com/" target="_blank" rel="noopener">Strawberry Perl</a>). Skip this if you already compile LaTeX on this computer.</li>
             <li>Install <a href="https://nodejs.org/" target="_blank" rel="noopener">Node.js</a> (LTS).</li>
             <li><a href="https://github.com/Soumik969/latex_sim/archive/refs/heads/main.zip">Download the compiler program</a> and unzip it anywhere. Your projects stay online; nothing else needs downloading.</li>
-            <li>In the <code>server</code> folder, double-click <b>start-local.cmd</b> (Windows) or <b>start-local.command</b> (Mac; right-click, Open the first time). On Linux run <code>./start-local.sh</code>. Keep that window open while you work.</li>
+            <li>In the <code>server</code> folder, double-click <b>start-local.cmd</b> (Windows) or <b>start-local.command</b> (Mac; right-click, Open the first time). On Linux run <code>./start-local.sh</code>. Keep that window open while you work.<br><b>Windows, easier:</b> double-click <b>autostart-on.cmd</b> instead. The compiler then starts by itself, without a window, every time you sign in to Windows (<b>autostart-off.cmd</b> undoes it).</li>
             <li>Turn on the switch above. If the browser asks to let this site use apps on this device, choose <b>Allow</b>.</li>
           </ol>
-          <p>After that, just start it (step 4) when you sit down to work. It compiles every project, new ones too: the browser sends it the files. Without it running, compiles go to the server as usual.</p>
+          <p>Without automatic start, repeat step 4 when you sit down to work. The compiler handles every project, new ones too: the browser sends it the files. Without it running, compiles go to the server as usual.</p>
         </details>
         <div class="set-row col">
           <span class="set-text"><b>Compile server</b><small>Used when this computer's compiler is off</small></span>
@@ -2870,6 +2895,8 @@ function renderSettings(body) {
       <h4 class="set-title">Editor</h4>
       <div class="set-card">
         ${row('Theme', '', `<select id="set-theme">${opts([['light', 'Light'], ['dark', 'Dark']], settings.theme)}</select>`)}
+        ${row('Font', 'Editor only, not the PDF', `<select id="set-family"><option value="">Default</option>${FONTS.map(([g, list]) => `<optgroup label="${g}">${opts(list.map(([n]) => [n, n]), settings.font)}</optgroup>`).join('')}${opts([['custom', 'Another font…']], settings.font)}</select>`)}
+        <label class="set-row ${settings.font === 'custom' ? '' : 'hidden'}" id="custom-font-row"><span class="set-text"><b>Font name</b><small>Any font installed on this computer</small></span><input type="text" id="set-custom-font" placeholder="Cambria" value="${esc(settings.customFont)}" spellcheck="false"></label>
         ${row('Font size', '', `<select id="set-font">${opts([12, 13, 14, 15, 16, 18, 20].map((n) => [n, `${n} px`]), settings.fontSize)}</select>`)}
         ${row('Keybindings', '', `<select id="set-keys">${opts([['default', 'Default'], ['vim', 'Vim']], settings.keys)}</select>`)}
         ${row('Spell check', "Uses your browser's dictionary", toggle('set-spell', settings.spell))}
@@ -2943,6 +2970,14 @@ function renderSettings(body) {
     });
   }
   $('#set-theme').onchange = (e) => { settings.theme = e.target.value; saveSettings(); document.body.classList.toggle('dark', settings.theme === 'dark'); updateThemeButton(); reconfigureEditor(); };
+  $('#set-family').onchange = (e) => {
+    settings.font = e.target.value;
+    saveSettings();
+    $('#custom-font-row').classList.toggle('hidden', settings.font !== 'custom');
+    if (settings.font === 'custom') $('#set-custom-font').focus();
+    applyFont();
+  };
+  $('#set-custom-font').onchange = (e) => { settings.customFont = e.target.value.trim(); saveSettings(); applyFont(); };
   $('#set-font').onchange = (e) => { settings.fontSize = +e.target.value; saveSettings(); reconfigureEditor(); };
   $('#set-keys').onchange = (e) => { settings.keys = e.target.value; saveSettings(); reconfigureEditor(); };
   $('#set-spell').onchange = (e) => { settings.spell = e.target.checked; saveSettings(); reconfigureEditor(); };
@@ -3115,3 +3150,5 @@ window.addEventListener('beforeunload', (e) => {
   flushChanges(P);
   if (P.presRef) deleteDoc(P.presRef).catch(() => {});
 });
+
+applyFont();
