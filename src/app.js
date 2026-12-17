@@ -17,8 +17,8 @@ import * as Y from 'yjs';
 import { yCollab } from 'y-codemirror.next';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import { EditorView, basicSetup } from 'codemirror';
-import { keymap, Decoration } from '@codemirror/view';
-import { EditorState, Prec, Compartment, StateEffect, StateField, ChangeSet, Transaction } from '@codemirror/state';
+import { keymap, Decoration, gutter, GutterMarker } from '@codemirror/view';
+import { EditorState, Prec, Compartment, StateEffect, StateField, ChangeSet, Transaction, RangeSet } from '@codemirror/state';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
 import { StreamLanguage, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
@@ -26,7 +26,8 @@ import { vim } from '@replit/codemirror-vim';
 import { zipSync, unzipSync } from 'fflate';
 import { diffLines } from 'diff';
 import { TEMPLATES } from './templates.js';
-import { parseLog, countWords } from './latex.js';
+import { parseLog, countWords, explainError } from './latex.js';
+import { mathPreview, macrosFrom } from './mathpreview.js';
 import { imageToAsciiPdf, isImageName, mimeFor } from './images.js';
 import { PdfView } from './pdfview.js';
 import { latexCompletions } from './complete.js';
@@ -44,9 +45,16 @@ const enc = encodeURIComponent;
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 let toastTimer;
-function toast(msg, ms = 4000) {
+function toast(msg, ms = 4000, action = null) {
   const t = $('#toast');
   t.textContent = msg;
+  if (action) {
+    const b = document.createElement('button');
+    b.className = 'toast-act';
+    b.textContent = action.label;
+    b.onclick = action.run;
+    t.append(' ', b);
+  }
   t.classList.remove('hidden');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.add('hidden'), ms);
@@ -95,7 +103,7 @@ const safeName = (s) => s.replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || '
 
 // ---------- Settings (per browser) ----------
 const settings = Object.assign(
-  { theme: 'light', fontSize: 14, font: '', customFont: '', spell: true, keys: 'default', auto: false },
+  { theme: 'light', fontSize: 14, font: '', customFont: '', spell: true, keys: 'default', auto: false, mathPreview: true },
   JSON.parse(localStorage.getItem('tt-settings') || '{}'),
 );
 const saveSettings = () => localStorage.setItem('tt-settings', JSON.stringify(settings));
@@ -285,6 +293,23 @@ function route() {
   else showDash();
 }
 
+// ---------- Install as an app ----------
+// The service worker (sw.js) makes the site installable and lets it open without a connection.
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+}
+let installEvent = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; $('#btn-install').classList.remove('hidden'); });
+addEventListener('appinstalled', () => { installEvent = null; $('#btn-install').classList.add('hidden'); toast('Installed. Open TeXTogether from your Start menu, dock or home screen.'); });
+$('#btn-install').onclick = async () => {
+  closeMenu();
+  if (!installEvent) return;
+  installEvent.prompt();
+  await installEvent.userChoice.catch(() => {});
+  installEvent = null;
+  $('#btn-install').classList.add('hidden');
+};
+
 // ---------- Dashboard ----------
 let dashUnsub = null;
 const stopDash = () => { if (dashUnsub) { dashUnsub(); dashUnsub = null; } };
@@ -300,7 +325,11 @@ function whenText(ms) {
 }
 let dashList = [];
 let shareOnOpen = null; // project to open with the share dialog showing
-let dashFilter = 'all'; // all, mine, shared
+let dashFilter = 'all'; // all, mine, shared, trash
+// Deleted projects go to the owner's Trash first and are deleted for good after 30 days.
+const TRASH_DAYS = 30;
+const trashedMs = (p) => tsMs(p.trashed);
+const purgeDay = (p) => trashedMs(p) + TRASH_DAYS * 86400e3;
 const picked = new Set(); // ticked project ids
 const nick = (email) => (email || '').split('@')[0];
 const isMine = (p) => p.owner === user.uid;
@@ -310,8 +339,10 @@ $('#dash-sort').value = localStorage.getItem('tt-sort') || 'when';
 if (!$('#dash-sort').value) $('#dash-sort').value = 'when';
 function renderDash() {
   const q = $('#dash-search').value.trim().toLowerCase();
-  const groups = { all: dashList, mine: dashList.filter(isMine), shared: dashList.filter((p) => !isMine(p)) };
-  const newest = (a, b) => modifiedMs(b) - modifiedMs(a);
+  const live = dashList.filter((p) => !p.trashed);
+  const groups = { all: live, mine: live.filter(isMine), shared: live.filter((p) => !isMine(p)), trash: dashList.filter((p) => p.trashed && isMine(p)) };
+  const inTrash = dashFilter === 'trash';
+  const newest = inTrash ? (a, b) => trashedMs(b) - trashedMs(a) : (a, b) => modifiedMs(b) - modifiedMs(a);
   const text = (f) => (a, b) => f(a).localeCompare(f(b), undefined, { numeric: true }) || newest(a, b);
   const shown = groups[dashFilter]
     .filter((p) => !q || p.name.toLowerCase().includes(q) || (p.ownerEmail || '').toLowerCase().includes(q))
@@ -322,22 +353,31 @@ function renderDash() {
     b.querySelector('span').textContent = groups[b.dataset.f].length;
   }
   for (const id of picked) if (!shown.some((p) => p.id === id)) picked.delete(id);
-  $('#no-projects').classList.toggle('hidden', dashList.length > 0);
-  $('#no-match').classList.toggle('hidden', !dashList.length || shown.length > 0);
+  $('#dash-nav [data-f=trash]').classList.toggle('hidden', !groups.trash.length && !inTrash);
+  $('#no-projects').classList.toggle('hidden', live.length > 0 || inTrash);
+  $('#no-match').classList.toggle('hidden', shown.length > 0 || (!live.length && !inTrash));
+  $('#no-match').innerHTML = inTrash
+    ? `<b>Trash is empty</b><span class="muted">Deleted projects stay here for ${TRASH_DAYS} days, so you can restore them.</span>`
+    : '<b>Nothing here</b><span class="muted">No project matches this search or tab.</span>';
   $('#project-table').classList.toggle('hidden', !shown.length);
-  $('#dash-sub').textContent = shown.length ? `${shown.length} of ${dashList.length} project${dashList.length === 1 ? '' : 's'}` : '';
+  $('#project-table').classList.toggle('trash', inTrash);
+  $('#dash-sub').textContent = !shown.length ? ''
+    : inTrash ? `Projects in Trash are deleted for good ${TRASH_DAYS} days after they were deleted. Collaborators can't open them meanwhile.`
+      : `${shown.length} of ${live.length} project${live.length === 1 ? '' : 's'}`;
   const face = (e, owner) => `<span class="face" title="${esc(e)}${owner ? ' (owner)' : ''}">${owner ? ic('crown') : ''}<span class="avatar" style="background:${colorFor(e).color}">${esc(initials(nick(e)))}</span></span>`;
   $('#project-list').innerHTML = shown.map((p) => {
     const role = roleOf(p, myEmail());
     const people = [p.ownerEmail || '', ...(p.members || []).filter((e) => e !== p.ownerEmail)];
-    const ms = modifiedMs(p);
-    const by = p.updated === undefined ? 'created' : p.updatedBy ? `by ${p.updatedBy === myEmail() ? 'you' : nick(p.updatedBy)}` : '';
+    const ms = inTrash ? trashedMs(p) : modifiedMs(p);
+    const left = Math.max(0, Math.ceil((purgeDay(p) - Date.now()) / 86400e3));
+    const by = inTrash ? (left <= 1 ? 'gone tomorrow' : `gone in ${left} days`)
+      : p.updated === undefined ? 'created' : p.updatedBy ? `by ${p.updatedBy === myEmail() ? 'you' : nick(p.updatedBy)}` : '';
     return `
       <tr class="proj-card" data-pid="${p.id}">
         <td class="c-pick"><input type="checkbox" aria-label="Select ${esc(p.name)}" ${picked.has(p.id) ? 'checked' : ''}></td>
-        <td class="c-title"><a href="#/p/${p.id}" title="${esc(p.name)}">${esc(p.name)}</a>${role !== 'edit' ? `<span class="tag">${ROLE_LABEL[role]}</span>` : ''}</td>
+        <td class="c-title">${inTrash ? `<span class="name" title="${esc(p.name)}">${esc(p.name)}</span>` : `<a href="#/p/${p.id}" title="${esc(p.name)}">${esc(p.name)}</a>`}${role !== 'edit' ? `<span class="tag">${ROLE_LABEL[role]}</span>` : ''}</td>
         <td class="c-people">${people.slice(0, 4).map((e, i) => face(e, i === 0)).join('')}${people.length > 4 ? `<span class="muted">+${people.length - 4}</span>` : ''}</td>
-        <td class="c-when" title="${esc(new Date(ms).toLocaleString())}">${esc(agoText(ms))} <small>${esc(by)}</small></td>
+        <td class="c-when" title="${inTrash ? 'Deleted ' : ''}${esc(new Date(ms).toLocaleString())}">${inTrash ? 'Deleted ' : ''}${esc(agoText(ms))} <small>${esc(by)}</small></td>
         <td class="c-acts"><button class="icon" data-menu title="More options" aria-label="Options for ${esc(p.name)}" aria-haspopup="true">${ic('dots')}</button></td>
       </tr>`;
   }).join('');
@@ -421,8 +461,10 @@ function openRowMenu(p, btn) {
   const item = (act, icon, label, cls = '') => `<button data-act="${act}" class="${cls}">${ic(icon)}${label}</button>`;
   const edit = roleOf(p, myEmail()) === 'edit';
   rowPid = p.id;
-  $('#row-menu').innerHTML = item('open', 'arrow-right', 'Open') + (edit ? item('rename', 'pencil', 'Rename') : '') + item('zip', 'download', 'Download as .zip')
-    + (edit ? item('invite', 'user-plus', 'Invite collaborators') : '') + '<hr>' + (isMine(p) ? item('delete', 'trash', 'Delete', 'danger') : item('leave', 'logout', 'Leave project', 'danger'));
+  $('#row-menu').innerHTML = p.trashed
+    ? item('restore', 'reset', 'Restore') + item('zip', 'download', 'Download as .zip') + '<hr>' + item('purge', 'trash', 'Delete forever', 'danger')
+    : item('open', 'arrow-right', 'Open') + (edit ? item('rename', 'pencil', 'Rename') : '') + item('copy', 'copy', 'Make a copy') + item('zip', 'download', 'Download as .zip')
+      + (edit ? item('invite', 'user-plus', 'Invite collaborators') : '') + '<hr>' + (isMine(p) ? item('delete', 'trash', 'Move to Trash', 'danger') : item('leave', 'logout', 'Leave project', 'danger'));
   openMenu($('#row-menu'), btn);
 }
 // several projects become one zip with a folder for each
@@ -466,6 +508,7 @@ function showDash() {
   dashUnsub = onSnapshot(query(collection(db, 'projects'), where('members', 'array-contains', myEmail())), (snap) => {
     dashList = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => tsMs(b.created) - tsMs(a.created));
     renderDash();
+    purgeOldTrash();
   }, (e) => toast(niceError(e)));
 }
 
@@ -489,6 +532,7 @@ $('#project-list').onclick = (ev) => {
     picked[box.checked ? 'add' : 'delete'](p.id);
     return renderPicked();
   }
+  if (p.trashed) return openRowMenu(p, row.querySelector('[data-menu]'));
   if (!ev.target.closest('a')) row.querySelector('a').click(); // the whole row opens the project
 };
 $('#row-menu').onclick = async (ev) => {
@@ -513,25 +557,71 @@ $('#row-menu').onclick = async (ev) => {
     updateDoc(projDoc(pid), { members: arrayRemove(me), viewers: arrayRemove(me), commenters: arrayRemove(me) }).catch((e) => toast(niceError(e)));
     return;
   }
-  const typed = prompt(`Delete "${pname}" for everyone? This cannot be undone.\n\nTip: download a backup first (Back up all projects).\n\nType the project name to confirm:`);
+  if (act === 'copy') { copyProject(p); return; }
+  if (act === 'restore') { restoreProject(p); return; }
+  if (act === 'delete') {
+    try {
+      await updateDoc(projDoc(pid), { trashed: serverTimestamp(), trashedBy: myEmail() });
+      toast(`Moved "${pname}" to Trash. It is deleted for good in ${TRASH_DAYS} days.`, 8000, { label: 'Undo', run: () => restoreProject(p) });
+    } catch (e) { toast(niceError(e)); }
+    return;
+  }
+  if (act !== 'purge') return;
+  const typed = prompt(`Delete "${pname}" forever? This cannot be undone.\n\nType the project name to confirm:`);
   if (typed == null) return;
   if (typed.trim() !== pname.trim()) return toast('The name did not match, so nothing was deleted.');
   try {
-    toast('Deleting…');
-    const files = await getDocs(filesCol(pid));
-    for (const f of files.docs) {
-      await deleteAll((await getDocs(updatesCol(pid, f.id))).docs);
-      await deleteAll((await getDocs(versionsCol(pid, f.id))).docs);
-      await deleteAll((await getDocs(chunksCol(pid, f.id))).docs);
-    }
-    await deleteAll(files.docs);
-    for (const c of [presenceCol, awareCol, commentsCol, changesCol, messagesCol]) await deleteAll((await getDocs(c(pid))).docs);
-    await deleteDoc(projDoc(pid));
-    toast('Project deleted');
+    toast('Deleting…', 60000);
+    await purgeProject(pid);
+    toast('Project deleted forever');
   } catch (e) {
     toast(niceError(e));
   }
 };
+function restoreProject(p) {
+  updateDoc(projDoc(p.id), { trashed: null, trashedBy: null })
+    .then(() => { toast(`Restored "${p.name}".`); if (dashFilter === 'trash' && !dashList.some((x) => x.trashed && x.id !== p.id && isMine(x))) { dashFilter = 'all'; renderDash(); } })
+    .catch((e) => toast(niceError(e)));
+}
+async function purgeProject(pid) {
+  const files = await getDocs(filesCol(pid));
+  for (const f of files.docs) {
+    await deleteAll((await getDocs(updatesCol(pid, f.id))).docs);
+    await deleteAll((await getDocs(versionsCol(pid, f.id))).docs);
+    await deleteAll((await getDocs(chunksCol(pid, f.id))).docs);
+  }
+  await deleteAll(files.docs);
+  for (const c of [presenceCol, awareCol, commentsCol, changesCol, messagesCol]) await deleteAll((await getDocs(c(pid))).docs);
+  await deleteDoc(projDoc(pid));
+}
+// projects that have been in my Trash for 30 days are deleted for good, quietly, when I open the projects page
+let purging = false;
+async function purgeOldTrash() {
+  if (purging) return;
+  const due = dashList.filter((p) => p.trashed?.toMillis && isMine(p) && Date.now() > purgeDay(p));
+  if (!due.length) return;
+  purging = true;
+  for (const p of due) { try { await purgeProject(p.id); } catch { /* try again next time */ } }
+  purging = false;
+}
+
+// Make a copy: every file, owned by me, with the same main file and engine
+async function copyProject(p) {
+  const name = prompt('Name of the copy', `${p.name} (copy)`)?.trim();
+  if (!name) return;
+  try {
+    toast(`Copying "${p.name}"…`, 60000);
+    const all = await readProjectFiles(p.id);
+    const mainName = p.mainFile ? (await getDoc(doc(filesCol(p.id), p.mainFile))).data()?.name : null;
+    const files = Object.entries(all).map(([n, bytes]) => (isTextName(n) && bytes.length <= LARGE_TEXT
+      ? { name: n, text: new TextDecoder().decode(bytes) } : { name: n, bytes, largeText: isTextName(n) }));
+    if (!files.length) return toast('This project has no files to copy.');
+    const main = files.find((f) => f.name === mainName) || files.find((f) => f.text && /\\documentclass/.test(f.text));
+    if (main) main.main = true;
+    await createProject(name, files, { engine: p.engine || 'pdflatex' });
+    toast(`Made a copy: "${name}".`);
+  } catch (e) { toast(`Could not copy: ${niceError(e)}`, 8000); }
+}
 
 // New project dialog with templates
 const newDlg = $('#new-dlg');
@@ -660,7 +750,7 @@ async function hashOf(F) {
 }
 
 // files: [{name, text} | {name, bytes}], one with main: true
-async function createProject(name, files) {
+async function createProject(name, files, extra = {}) {
   const pref = doc(collection(db, 'projects'));
   const pid = pref.id;
   const items = files.map((f) => ({ ...f, ref: doc(filesCol(pid)) }));
@@ -668,7 +758,7 @@ async function createProject(name, files) {
   try {
     await setDoc(pref, {
       name: name.slice(0, 200), owner: user.uid, ownerEmail: myEmail(), members: [myEmail()], viewers: [], commenters: [],
-      mainFile: main.ref.id, engine: 'pdflatex', track: false, created: serverTimestamp(),
+      mainFile: main.ref.id, engine: 'pdflatex', track: false, created: serverTimestamp(), ...extra,
     });
     let b = writeBatch(db);
     let ops = 0;
@@ -899,6 +989,11 @@ function openProject(pid) {
     if (p.metaKey === key) return;
     p.metaKey = key;
     if (!p.meta.members.includes(myEmail())) return denied();
+    if (p.meta.trashed) {
+      toast(p.meta.owner === user.uid ? `"${p.meta.name}" is in your Trash. Restore it from the projects page to open it.` : `"${p.meta.name}" was deleted by its owner.`, 7000);
+      location.hash = '#/';
+      return;
+    }
     const role = roleOf(p.meta, myEmail());
     const ro = role !== 'edit';
     const roleChanged = p.role !== role;
@@ -1285,6 +1380,9 @@ function mountEditor(F) {
         spellComp.of(spellExt()),
         roComp.of(roExt()),
         marksField,
+        errField,
+        mathPreview({ enabled: () => settings.mathPreview, macros: editorMacros }),
+        errGutter,
         trackFilter,
         yCollab(F.ytext, F.awareness, { undoManager }),
         EditorView.updateListener.of((u) => {
@@ -1309,6 +1407,7 @@ function mountEditor(F) {
     }),
   });
   scheduleMarks();
+  showErrMarks();
   updateStatus();
   if (!p.readOnly) p.view.focus();
 }
@@ -1907,8 +2006,9 @@ async function readProjectFiles(pid) {
   return files;
 }
 $('#btn-backup-all').onclick = (e) => {
-  if (!dashList.length) return toast('There are no projects to back up yet.');
-  zipProjects(e.currentTarget, dashList, `TeXTogether-backup-${new Date().toISOString().slice(0, 10)}`);
+  const list = dashList.filter((p) => !p.trashed);
+  if (!list.length) return toast('There are no projects to back up yet.');
+  zipProjects(e.currentTarget, list, `TeXTogether-backup-${new Date().toISOString().slice(0, 10)}`);
 };
 
 // ---------- GitHub sync ----------
@@ -2327,7 +2427,7 @@ function fileFromLog(name) {
 
 function setLog(text, failedCompile = false) {
   P.log = text;
-  if (!text) { $('#log-count').textContent = ''; return; }
+  if (!text) { $('#log-count').textContent = ''; P.logEntries = []; showErrMarks(); return; }
   const entries = parseLog(text);
   P.logEntries = entries;
   const errors = entries.filter((e) => e.type === 'error').length;
@@ -2342,10 +2442,79 @@ function setLog(text, failedCompile = false) {
       const F = fileFromLog(e.file);
       return `<div class="log-item ${e.type}" data-i="${i}">
         <div class="log-where">${e.type === 'error' ? `${ic('error')} Error` : e.type === 'warning' ? `${ic('warning')} Warning` : `${ic('ruler')} Typesetting`}${F ? ` · ${esc(F.name)}` : ''}${e.line ? `, line ${e.line}` : ''}</div>
-        <div class="log-msg">${esc(e.msg)}</div>${e.ctx ? `<code>${esc(e.ctx)}</code>` : ''}</div>`;
+        <div class="log-msg">${esc(e.msg)}</div>${e.ctx ? `<code>${esc(e.ctx)}</code>` : ''}${explainError(e.msg) ? `<div class="log-help">${esc(explainError(e.msg))}</div>` : ''}</div>`;
     }).join('') || (failedCompile ? '' : emptyHtml('check-circle', 'No errors or warnings', 'The last compile went through cleanly.', 'ok'))}
     <details><summary>Raw log</summary><pre>${esc(text)}</pre></details>`;
   if (failedCompile) showPdfTab('log');
+  showErrMarks();
+}
+
+// commands defined in the main file and the open file, so the equation preview knows them
+let macroCache = { key: '', macros: {} };
+function editorMacros() {
+  const main = P?.files.get(P.meta?.mainFile);
+  const cur = P?.files.get(P.active);
+  const src = [main, cur !== main ? cur : null].filter((F) => F?.ytext).map((F) => F.ytext.toString()).join('\n');
+  const pre = src.length > 200000 ? src.slice(0, 200000) : src;
+  const key = `${pre.length}:${pre.slice(0, 2000)}`;
+  if (macroCache.key !== key) macroCache = { key, macros: macrosFrom(pre) };
+  return macroCache.macros;
+}
+
+// ---------- Errors and warnings from the last compile, marked in the editor ----------
+const setErrMarks = StateEffect.define();
+class ErrDot extends GutterMarker {
+  constructor(items) { super(); this.items = items; }
+  eq(o) { return o.items === this.items; }
+  toDOM() {
+    const err = this.items.some((x) => x.e.type === 'error');
+    const el = document.createElement('span');
+    el.className = `err-dot ${err ? 'error' : 'warning'}`;
+    el.innerHTML = ic(err ? 'error' : 'warning');
+    el.title = `${this.items.map(({ e }) => `${e.type === 'error' ? 'Error' : 'Warning'}: ${e.msg}${explainError(e.msg) ? `\n${explainError(e.msg)}` : ''}`).join('\n\n')}\n\nClick to see it in the log.`;
+    el.onclick = () => showLogEntry(this.items[0].i);
+    return el;
+  }
+}
+const errField = StateField.define({
+  create: () => ({ lines: Decoration.none, dots: RangeSet.empty }),
+  update(v, tr) {
+    for (const e of tr.effects) if (e.is(setErrMarks)) return e.value;
+    return tr.docChanged ? { lines: v.lines.map(tr.changes), dots: v.dots.map(tr.changes) } : v;
+  },
+  provide: (f) => EditorView.decorations.from(f, (v) => v.lines),
+});
+const errGutter = gutter({ class: 'cm-errs', markers: (view) => view.state.field(errField).dots });
+// marks for the open file, from the last compile's log
+function showErrMarks() {
+  const view = P?.view;
+  const F = P?.files.get(P.active);
+  if (!view || !F?.ytext) return;
+  const doc = view.state.doc;
+  const byLine = new Map();
+  (P.logEntries || []).forEach((e, i) => {
+    if ((e.type !== 'error' && e.type !== 'warning') || !e.line || e.line > doc.lines || fileFromLog(e.file) !== F) return;
+    if (!byLine.has(e.line)) byLine.set(e.line, []);
+    byLine.get(e.line).push({ e, i });
+  });
+  const lines = [];
+  const dots = [];
+  for (const [n, items] of [...byLine].sort((a, b) => a[0] - b[0])) {
+    const from = doc.line(n).from;
+    lines.push(Decoration.line({ class: items.some((x) => x.e.type === 'error') ? 'cm-err-line' : 'cm-warn-line' }).range(from));
+    dots.push(new ErrDot(items).range(from));
+  }
+  view.dispatch({ effects: setErrMarks.of({ lines: Decoration.set(lines), dots: RangeSet.of(dots) }) });
+}
+function showLogEntry(i) {
+  if (isPhone()) setPane('pdf');
+  showPdfTab('log');
+  const it = $(`#logview .log-item[data-i="${i}"]`);
+  if (!it) return;
+  it.scrollIntoView({ block: 'center' });
+  it.classList.remove('flash');
+  void it.offsetWidth;
+  it.classList.add('flash');
 }
 // ---------- Phone layout: one pane at a time ----------
 const isPhone = () => matchMedia('(max-width: 760px)').matches;
@@ -2562,6 +2731,7 @@ function paletteCommands() {
     { label: 'Unfold everything', key: 'Ctrl+Alt+]', run: () => P.view && unfoldAll(P.view) },
     { label: 'Go to line…', key: 'Ctrl+G', run: () => setTimeout(() => openPalette(':'), 0) },
     { label: 'Go to section…', key: 'Ctrl+Shift+O', run: () => setTimeout(() => openPalette('@'), 0) },
+    { label: 'Search in all files', key: 'Ctrl+Shift+F', run: () => openSearch() },
     { label: 'Comments', run: () => openPanel('comments') },
     { label: 'Track changes', run: () => openPanel('review') },
     { label: 'History', run: () => openPanel('history') },
@@ -2574,6 +2744,7 @@ function paletteCommands() {
     { label: 'Download source (.zip)', run: downloadZip },
     { label: 'Show the compile log', run: () => { if (layout.noPdf) togglePdf(true); $('#tab-log').click(); } },
     ...(ro ? [] : [{ label: 'New file', run: () => newFile() }]),
+    { label: 'Make a copy of this project', run: () => copyProject({ id: P.pid, ...P.meta }) },
   ];
 }
 function paletteItems(text) {
@@ -2672,6 +2843,7 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'KeyB' && !e.shiftKey && !vimHere) act = e.altKey ? () => togglePdf() : () => toggleFiles();
   else if (e.code === 'KeyP' && !e.altKey) act = () => openPalette(e.shiftKey ? '>' : '');
   else if (e.code === 'KeyO' && e.shiftKey && !e.altKey) act = () => openPalette('@');
+  else if (e.code === 'KeyF' && e.shiftKey && !e.altKey) act = () => openSearch();
   else if (e.code === 'KeyG' && !e.shiftKey && !e.altKey && !vimHere && P.view && inEditor) act = () => openPalette(':');
   if (!act) return;
   e.preventDefault();
@@ -2713,6 +2885,7 @@ document.querySelectorAll('[data-panel]').forEach((b) => {
   b.onclick = () => (P?.panel === b.dataset.panel ? closePanel() : openPanel(b.dataset.panel));
 });
 $('#side-close').onclick = () => closePanel();
+$('#btn-find').onclick = () => (P?.panel === 'search' ? closePanel() : openSearch());
 function openPanel(name) {
   if (!P) return;
   P.panel = name;
@@ -2734,7 +2907,7 @@ function markChatSeen() {
   setBadge('chat', 0);
 }
 
-const PANEL_TITLES = { comments: 'Comments', review: 'Track changes', history: 'History', chat: 'Chat', settings: 'Settings' };
+const PANEL_TITLES = { search: 'Search all files', comments: 'Comments', review: 'Track changes', history: 'History', chat: 'Chat', settings: 'Settings' };
 function renderPanel() {
   if (!P?.panel) return;
   $('#side-title').textContent = PANEL_TITLES[P.panel];
@@ -2744,7 +2917,7 @@ function renderPanel() {
   const drafts = [...body.querySelectorAll('textarea, input[type=text], input[type=password]')]
     .map((el) => ({ s: sel(el), val: el.value, focus: document.activeElement === el, a: el.selectionStart, b: el.selectionEnd })).filter((d) => d.s && (d.val || d.focus));
   const status = body.querySelector('#gh-status')?.innerHTML;
-  ({ comments: renderComments, review: renderReview, history: renderHistory, chat: renderChat, settings: renderSettings })[P.panel](body);
+  ({ search: renderSearch, comments: renderComments, review: renderReview, history: renderHistory, chat: renderChat, settings: renderSettings })[P.panel](body);
   for (const d of drafts) {
     const el = body.querySelector(d.s);
     if (!el) continue;
@@ -2752,6 +2925,127 @@ function renderPanel() {
     if (d.focus) { el.focus(); try { el.setSelectionRange(d.a, d.b); } catch {} }
   }
   if (status && body.querySelector('#gh-status')) body.querySelector('#gh-status').innerHTML = status;
+}
+
+// Search (and replace) in all text files of the project
+const MAX_HITS = 500;
+function openSearch() {
+  const sel = P.view ? P.view.state.sliceDoc(P.view.state.selection.main.from, P.view.state.selection.main.to) : '';
+  openPanel('search');
+  const q = $('#find-q');
+  if (sel && !sel.includes('\n') && sel.length < 200) { q.value = sel; runSearch(); }
+  q.focus();
+  q.select();
+}
+function searchRegex() {
+  const q = $('#find-q')?.value || '';
+  if (!q) return null;
+  const flags = $('#find-case').checked ? 'g' : 'gi';
+  const src = $('#find-re').checked ? q : escRe(q);
+  try { return new RegExp($('#find-word').checked ? `\\b(?:${src})\\b` : src, `${flags}u`); } catch { return 'bad'; }
+}
+function findHits() {
+  const re = searchRegex();
+  if (!re || re === 'bad') return re;
+  const out = [];
+  let total = 0;
+  const files = [...P.files.values()].filter((F) => F.ytext && F.loaded).sort((a, b) => a.name.localeCompare(b.name));
+  for (const F of files) {
+    const text = F.ytext.toString();
+    const hits = [];
+    for (const m of text.matchAll(re)) {
+      if (!m[0]) continue;
+      total++;
+      if (total > MAX_HITS) break;
+      hits.push({ from: m.index, to: m.index + m[0].length });
+    }
+    if (hits.length) out.push({ F, text, hits });
+    if (total > MAX_HITS) break;
+  }
+  return { files: out, total: Math.min(total, MAX_HITS), more: total > MAX_HITS };
+}
+function renderSearch(body) {
+  body.innerHTML = `
+    <div class="find">
+      <label class="search"><svg class="i"><use href="#i-search"/></svg><input id="find-q" type="text" placeholder="Search in all files" autocomplete="off" spellcheck="false"></label>
+      <div class="find-opts">
+        <label title="Match case"><input type="checkbox" id="find-case"> Aa</label>
+        <label title="Whole words only"><input type="checkbox" id="find-word"> Whole word</label>
+        <label title="Regular expression"><input type="checkbox" id="find-re"> .*</label>
+      </div>
+      ${P.readOnly ? '' : `<div class="find-rep"><input id="find-rep" type="text" placeholder="Replace with" autocomplete="off" spellcheck="false"><button id="find-rep-all">Replace all</button></div>`}
+      <p id="find-sum" class="muted small"></p>
+      <div id="find-list" class="find-list"></div>
+    </div>`;
+  let t = null;
+  const later = () => { clearTimeout(t); t = setTimeout(runSearch, 150); };
+  $('#find-q').oninput = later;
+  $('#find-q').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#find-list .hit')?.click(); } };
+  for (const id of ['#find-case', '#find-word', '#find-re']) $(id).onchange = runSearch;
+  if ($('#find-rep-all')) $('#find-rep-all').onclick = replaceAll;
+  $('#find-list').onclick = (ev) => {
+    const h = ev.target.closest('.hit');
+    if (!h) return;
+    const F = P.files.get(h.dataset.fid);
+    if (F) goToRange(F, +h.dataset.from, +h.dataset.to);
+  };
+  setTimeout(runSearch, 0);
+}
+function runSearch() {
+  const list = $('#find-list');
+  if (!list) return;
+  const r = findHits();
+  const sum = $('#find-sum');
+  if (!r) { sum.textContent = 'Searches every text file in the project. Press Enter to open the first result.'; list.innerHTML = ''; return; }
+  if (r === 'bad') { sum.textContent = 'That is not a valid regular expression.'; list.innerHTML = ''; return; }
+  sum.textContent = r.total ? `${r.total}${r.more ? '+' : ''} result${r.total === 1 ? '' : 's'} in ${r.files.length} file${r.files.length === 1 ? '' : 's'}${r.more ? ` (showing the first ${MAX_HITS})` : ''}` : 'No results.';
+  list.innerHTML = r.files.map(({ F, text, hits }) => `
+    <div class="find-file"><b title="${esc(F.name)}">${esc(F.name)}</b><span class="badge">${hits.length}</span></div>
+    ${hits.map((h) => {
+      const ls = text.lastIndexOf('\n', h.from - 1) + 1;
+      let le = text.indexOf('\n', h.to);
+      if (le < 0) le = text.length;
+      const line = text.slice(0, h.from).split('\n').length;
+      const a = Math.max(ls, h.from - 40);
+      const z = Math.min(le, h.to + 80);
+      return `<button class="hit" data-fid="${F.fid}" data-from="${h.from}" data-to="${h.to}"><span class="ln">${line}</span><span class="txt">${a > ls ? '…' : ''}${esc(text.slice(a, h.from))}<mark>${esc(text.slice(h.from, h.to))}</mark>${esc(text.slice(h.to, z))}</span></button>`;
+    }).join('')}`).join('');
+}
+async function replaceAll() {
+  const r = findHits();
+  if (!r || r === 'bad' || !r.total) return toast('Nothing to replace.');
+  if (P.meta?.track) return toast('Track changes is on. Replace in the open file instead (Ctrl+F), so each change is tracked.', 7000);
+  if (r.more) return toast(`More than ${MAX_HITS} matches. Narrow the search first.`);
+  const rep = $('#find-rep').value;
+  const re = searchRegex();
+  if (!confirm(`Replace ${r.total} match${r.total === 1 ? '' : 'es'} in ${r.files.length} file${r.files.length === 1 ? '' : 's'}?\n\nA version of each file is saved first, so you can go back from History.`)) return;
+  for (const { F, text, hits } of r.files) {
+    if (F.ytext.toString() !== text) continue; // changed meanwhile: skip, the list is refreshed below
+    try { await saveVersion(F, 'Before replace all'); } catch { /* still replace */ }
+    F.ydoc.transact(() => {
+      for (const h of [...hits].reverse()) {
+        const found = text.slice(h.from, h.to);
+        const by = $('#find-re').checked ? found.replace(new RegExp(re.source, re.flags.replace('g', '')), rep) : rep;
+        F.ytext.delete(h.from, h.to - h.from);
+        if (by) F.ytext.insert(h.from, by);
+      }
+    });
+  }
+  toast(`Replaced ${r.total} match${r.total === 1 ? '' : 'es'}.`);
+  runSearch();
+}
+// open a file and select a range in it
+function goToRange(F, from, to) {
+  if (isPhone()) setPane('editor');
+  selectFile(F.fid);
+  let tries = 0;
+  const go = () => {
+    if (!P.view || P.active !== F.fid) { if (tries++ < 50) setTimeout(go, 100); return; }
+    const n = P.view.state.doc.length;
+    P.view.dispatch({ selection: { anchor: Math.min(from, n), head: Math.min(to, n) }, effects: EditorView.scrollIntoView(Math.min(from, n), { y: 'center' }) });
+    P.view.focus();
+  };
+  go();
 }
 
 // Comments
@@ -3064,6 +3358,7 @@ function renderSettings(body) {
         ${row('Font size', '', `<select id="set-font">${opts([12, 13, 14, 15, 16, 18, 20].map((n) => [n, `${n} px`]), settings.fontSize)}</select>`)}
         ${row('Keybindings', '', `<select id="set-keys">${opts([['default', 'Default'], ['vim', 'Vim']], settings.keys)}</select>`)}
         ${row('Spell check', "Uses your browser's dictionary", toggle('set-spell', settings.spell))}
+        ${row('Equation preview', 'Shows the formula under the cursor, typeset', toggle('set-mathprev', settings.mathPreview))}
       </div>
     </section>
     <section class="set-group">
@@ -3145,6 +3440,7 @@ function renderSettings(body) {
   $('#set-font').onchange = (e) => { settings.fontSize = +e.target.value; saveSettings(); reconfigureEditor(); };
   $('#set-keys').onchange = (e) => { settings.keys = e.target.value; saveSettings(); reconfigureEditor(); };
   $('#set-spell').onchange = (e) => { settings.spell = e.target.checked; saveSettings(); reconfigureEditor(); };
+  $('#set-mathprev').onchange = (e) => { settings.mathPreview = e.target.checked; saveSettings(); if (P?.active && P.files.get(P.active)?.ytext) mountEditor(P.files.get(P.active)); };
   $('#set-wc').onclick = wordCount;
   $('#set-grammar').onclick = grammarCheck;
   $('#set-pdf').onclick = () => $('#btn-download').click();

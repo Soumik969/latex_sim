@@ -73,8 +73,9 @@ service cloud.firestore {
         && (
           // the owner can do anything (rename, change roles, remove people)
           resource.data.owner == request.auth.uid
-          // editors can change settings and invite people, but not remove anyone or change existing roles
+          // editors can change settings and invite people, but not remove anyone, change existing roles or use the Trash
           || (!(me() in oldViewers()) && !(me() in oldCommenters())
+              && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['trashed', 'trashedBy'])
               && request.resource.data.members.hasAll(resource.data.members)
               && newViewers().toSet().intersection(resource.data.members.toSet()) == oldViewers().toSet()
               && newCommenters().toSet().intersection(resource.data.members.toSet()) == oldCommenters().toSet())
