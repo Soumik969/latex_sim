@@ -28,6 +28,7 @@ import { diffLines } from 'diff';
 import { TEMPLATES } from './templates.js';
 import { parseLog, countWords, explainError } from './latex.js';
 import { mathPreview, macrosFrom, mathAt } from './mathpreview.js';
+import { buildFigure, buildTable, parseTsv, labelFrom, hasPackage, packageSpot } from './insert.js';
 import { SYMBOL_GROUPS, findSymbols, symbolInsert } from './symbols.js';
 import { imageToAsciiPdf, isImageName, mimeFor } from './images.js';
 import { PdfView } from './pdfview.js';
@@ -2731,6 +2732,7 @@ function paletteCommands() {
     { label: 'Fold everything', key: 'Ctrl+Alt+[', run: () => P.view && foldAll(P.view) },
     { label: 'Unfold everything', key: 'Ctrl+Alt+]', run: () => P.view && unfoldAll(P.view) },
     ...(ro ? [] : [{ label: 'Insert a symbol…', run: () => setTimeout(openSymbols, 0) }]),
+    ...(ro ? [] : [{ label: 'Insert a figure…', run: () => setTimeout(() => openInsert('figure'), 0) }, { label: 'Insert a table…', run: () => setTimeout(() => openInsert('table'), 0) }]),
     { label: 'Go to line…', key: 'Ctrl+G', run: () => setTimeout(() => openPalette(':'), 0) },
     { label: 'Go to section…', key: 'Ctrl+Shift+O', run: () => setTimeout(() => openPalette('@'), 0) },
     { label: 'Search in all files', key: 'Ctrl+Shift+F', run: () => openSearch() },
@@ -2906,6 +2908,130 @@ $('#sym-grid').addEventListener('mouseover', (e) => {
 });
 $('#sym-close').onclick = () => closeSymbols();
 document.addEventListener('mousedown', (e) => { if (symbolsOpen() && !e.target.closest('#symbols, #btn-symbols')) closeSymbols(false); }, true);
+
+// ---------- Insert figure / Insert table ----------
+const ins = { kind: 'figure', cells: [], labelEdited: false };
+const insDlg = () => $('#ins-dlg');
+const pictures = () => [...P.files.values()].filter((F) => F.binary && !F.largeText && /\.(png|jpe?g|pdf)$/i.test(F.name)).sort((x, y) => x.name.localeCompare(y.name));
+function openInsert(kind) {
+  if (!P || P.readOnly || $('#view-editor').classList.contains('hidden')) return;
+  if (!P.view) return toast('Open a text file first.');
+  closeSymbols(false);
+  ins.kind = kind; ins.labelEdited = false;
+  $('#ins-title').textContent = kind === 'figure' ? 'Insert figure' : 'Insert table';
+  $('#ins-figure').classList.toggle('hidden', kind !== 'figure');
+  $('#ins-table').classList.toggle('hidden', kind !== 'table');
+  $('#ins-caption').value = ''; $('#ins-label').value = '';
+  if (kind === 'figure') {
+    fillPictures();
+  } else {
+    $('#tb-rows').value = 3; $('#tb-cols').value = 3; $('#tb-head').checked = true;
+    ins.cells = Array.from({ length: 3 }, () => Array(3).fill(''));
+    renderCells();
+  }
+  syncLabel();
+  insDlg().showModal();
+  (kind === 'figure' ? $('#fig-pick') : $('#ins-table .tb-cell')).focus();
+}
+function fillPictures(select) {
+  const list = pictures();
+  $('#fig-pick').innerHTML = list.length ? list.map((F) => `<option value="${esc(F.name)}">${esc(F.name)}</option>`).join('') : '<option value="">No pictures in this project yet</option>';
+  if (select && list.some((F) => F.name === select)) $('#fig-pick').value = select;
+  $('#fig-none').classList.toggle('hidden', !!list.length);
+  syncLabel();
+}
+function syncLabel() {
+  if (ins.labelEdited) return;
+  $('#ins-label').value = ins.kind === 'figure' ? labelFrom('fig', $('#fig-pick').value) : labelFrom('tab', $('#ins-caption').value);
+}
+function renderCells() {
+  const rows = ins.cells.length, cols = ins.cells[0]?.length || 1;
+  $('#tb-rows').value = rows; $('#tb-cols').value = cols;
+  $('#tb-grid').innerHTML = `<tbody>${ins.cells.map((r, i) => `<tr>${r.map((v, j) => `<td><input class="tb-cell${i === 0 && $('#tb-head').checked ? ' head' : ''}" data-r="${i}" data-c="${j}" value="${esc(v)}" aria-label="Row ${i + 1}, column ${j + 1}" autocomplete="off" spellcheck="false"></td>`).join('')}</tr>`).join('')}</tbody>`;
+}
+function resizeCells() {
+  const rows = clamp(parseInt($('#tb-rows').value, 10) || 1, 1, 30), cols = clamp(parseInt($('#tb-cols').value, 10) || 1, 1, 12);
+  ins.cells = Array.from({ length: rows }, (_, i) => Array.from({ length: cols }, (_, j) => ins.cells[i]?.[j] ?? ''));
+  renderCells();
+}
+$('#tb-rows').addEventListener('change', resizeCells);
+$('#tb-cols').addEventListener('change', resizeCells);
+$('#tb-head').addEventListener('change', renderCells);
+$('#tb-grid').addEventListener('input', (e) => { const c = e.target.closest('.tb-cell'); if (c) ins.cells[+c.dataset.r][+c.dataset.c] = c.value; });
+$('#tb-grid').addEventListener('keydown', (e) => {
+  const c = e.target.closest('.tb-cell');
+  if (!c || e.key !== 'Enter') return;
+  e.preventDefault();
+  document.querySelector(`#tb-grid .tb-cell[data-r="${+c.dataset.r + (e.shiftKey ? -1 : 1)}"][data-c="${c.dataset.c}"]`)?.focus();
+});
+$('#tb-grid').addEventListener('paste', (e) => {
+  const text = e.clipboardData?.getData('text/plain') || '';
+  if (!/[\t\n]/.test(text.trim())) return; // one plain value: let the cell take it
+  e.preventDefault();
+  const rows = parseTsv(text.replace(/\n+$/, ''));
+  const c = e.target.closest('.tb-cell');
+  const r0 = c ? +c.dataset.r : 0, c0 = c ? +c.dataset.c : 0;
+  const wholeSheet = ins.cells.every((r) => r.every((v) => v === ''));
+  const R0 = wholeSheet ? 0 : r0, C0 = wholeSheet ? 0 : c0;
+  const need = Math.min(30, R0 + rows.length), needC = Math.min(12, C0 + Math.max(...rows.map((r) => r.length)));
+  const cols = Math.max(ins.cells[0].length, needC);
+  while (ins.cells.length < need) ins.cells.push([]);
+  ins.cells = ins.cells.map((r) => Array.from({ length: cols }, (_, j) => r[j] ?? ''));
+  rows.forEach((r, i) => r.forEach((v, j) => { if (ins.cells[R0 + i] && R0 + i < 30 && C0 + j < 12) ins.cells[R0 + i][C0 + j] = v.trim(); }));
+  renderCells();
+  toast(`Pasted ${rows.length} row(s) of cells.`, 2500);
+});
+$('#fig-pick').addEventListener('change', syncLabel);
+$('#ins-caption').addEventListener('input', syncLabel);
+$('#ins-label').addEventListener('input', () => { ins.labelEdited = true; });
+$('#fig-upload').onclick = () => $('#fig-file').click();
+$('#fig-file').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  if (!/\.(png|jpe?g|pdf)$/i.test(f.name)) return toast('Pick a PNG, JPG or PDF picture.');
+  const folder = [...P.files.values()].some((F) => F.folder && F.name === 'figures') ? 'figures' : '';
+  await uploadFiles([{ file: f, path: f.name }], folder);
+  const name = cleanPath(folder ? `${folder}/${f.name}` : f.name);
+  const t0 = Date.now();
+  while (!pictures().some((F) => F.name === name) && Date.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 150));
+  fillPictures(name);
+});
+// make sure the main file loads the package; add it after \documentclass when it is missing
+function ensurePackage(name) {
+  const main = P.files.get(P.meta?.mainFile);
+  const yt = main?.ytext;
+  if (!yt || hasPackage(yt.toString(), name)) return '';
+  const at = packageSpot(yt.toString());
+  if (at < 0) return ` Add \\usepackage{${name}} to your preamble.`;
+  yt.doc.transact(() => yt.insert(at, `\n\\usepackage{${name}}`), 'insert');
+  return ` Added \\usepackage{${name}} to ${main.name}.`;
+}
+$('#ins-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const v = P?.view;
+  if (!v || P.readOnly) return;
+  let block, note = '';
+  if (ins.kind === 'figure') {
+    const path = $('#fig-pick').value;
+    if (!path) return toast('Upload or choose a picture first.');
+    block = buildFigure({ path, width: $('#fig-width').value, caption: $('#ins-caption').value, label: $('#ins-label').value.trim() });
+    note = ensurePackage('graphicx');
+  } else {
+    block = buildTable({ cells: ins.cells, header: $('#tb-head').checked, caption: $('#ins-caption').value, label: $('#ins-label').value.trim() });
+    note = ensurePackage('booktabs');
+  }
+  insDlg().close();
+  const { from, to } = v.state.selection.main;
+  const pre = from > v.state.doc.lineAt(from).from ? '\n' : '';
+  const text = `${pre}${block}\n`;
+  v.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length }, scrollIntoView: true, userEvent: 'input' });
+  v.focus();
+  if (note) toast(note.trim(), 5000);
+});
+$('#ins-cancel').onclick = () => insDlg().close();
+$('#btn-fig').onclick = () => openInsert('figure');
+$('#btn-tab').onclick = () => openInsert('table');
 
 // keyboard shortcuts (capture phase so they work inside the editor too)
 document.addEventListener('keydown', (e) => {

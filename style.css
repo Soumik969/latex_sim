@@ -766,3 +766,18 @@ body.resizing iframe, body.resizing-h iframe, body.resizing .pdfview { pointer-e
 .sym-info { display: flex; justify-content: space-between; gap: 10px; padding: 7px 14px; border-top: 1px solid var(--border); min-height: 32px; }
 .sym-info code { font-family: ui-monospace, Menlo, Consolas, monospace; color: var(--text); }
 .sb-narrow #btn-symbols .sym-lbl { display: none; }
+
+/* insert figure / table */
+dialog.ins { width: min(560px, 94vw); }
+.ins .field { margin: 10px 0 4px; }
+.ins .field select, .ins .field input { max-width: none; }
+.ins .row button .i { margin-right: 6px; }
+.tb-size { gap: 16px; }
+.tb-size label:not(.chk) { display: flex; align-items: center; gap: 6px; }
+.tb-size input[type=number] { width: 64px; }
+.tb-wrap { max-height: 240px; overflow: auto; border: 1px solid var(--border); border-radius: var(--r); margin: 8px 0; }
+.tb-grid { border-collapse: collapse; width: 100%; }
+.tb-grid td { padding: 0; border: 1px solid var(--border); min-width: 84px; }
+.tb-grid input { border: 0; border-radius: 0; padding: 6px 8px; font-size: 14px; background: transparent; }
+.tb-grid input:focus { outline-offset: -2px; }
+.tb-grid input.head { font-weight: 600; background: var(--panel2); }
