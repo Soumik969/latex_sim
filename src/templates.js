@@ -253,6 +253,249 @@ Write your letter here.
     ],
   },
   {
+    id: 'poster',
+    title: 'Poster',
+    desc: 'A0 conference poster with blocks in two columns (tikzposter).',
+    files: [
+      { name: 'main.tex', text: r`\documentclass[25pt, a0paper, portrait]{tikzposter}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+
+\title{Your Poster Title: Say What You Found}
+\author{First Author, Second Author}
+\institute{Department, University, City}
+
+% black on white with one blue; change the HTML colour below to restyle the whole poster
+\definecolorstyle{plain}{
+  \definecolor{colorOne}{HTML}{1B4BC2}
+  \definecolor{colorTwo}{HTML}{16181D}
+  \definecolor{colorThree}{HTML}{5A606B}
+}{
+  \colorlet{backgroundcolor}{white}
+  \colorlet{framecolor}{colorOne}
+  \colorlet{titlefgcolor}{colorTwo}
+  \colorlet{titlebgcolor}{white}
+  \colorlet{blocktitlebgcolor}{colorOne}
+  \colorlet{blocktitlefgcolor}{white}
+  \colorlet{blockbodybgcolor}{white}
+  \colorlet{blockbodyfgcolor}{colorTwo}
+  \colorlet{innerblocktitlebgcolor}{colorOne}
+  \colorlet{innerblocktitlefgcolor}{white}
+  \colorlet{innerblockbodybgcolor}{white}
+  \colorlet{innerblockbodyfgcolor}{colorTwo}
+  \colorlet{notefgcolor}{colorTwo}
+  \colorlet{notebgcolor}{white}
+  \colorlet{noteframecolor}{colorOne}
+}
+\usetheme{Default}
+\usecolorstyle{plain}
+
+\begin{document}
+\maketitle
+
+\begin{columns}
+  \column{0.5}
+  \block{Background}{
+    Say in two or three sentences why the question matters. Keep the text short:
+    a poster is read from a few steps away.
+    \begin{itemize}
+      \item One key fact that the reader needs.
+      \item Another key fact, with a number if you have one.
+      \item The gap in knowledge that this work fills.
+    \end{itemize}
+  }
+  \block{Method}{
+    Describe what you did in a few lines. An equation is fine:
+    \begin{equation}
+      E = mc^2
+    \end{equation}
+    Explain each symbol once, and keep the rest for the paper.
+  }
+  \block{Data}{
+    \begin{center}
+      \fbox{\parbox[c][9cm][c]{0.85\linewidth}{\centering Your figure here: use \texttt{\textbackslash includegraphics}}}
+    \end{center}
+    One sentence that tells the reader what to look at in the figure.
+  }
+
+  \column{0.5}
+  \block{Results}{
+    \begin{center}
+      \begin{tabular}{lrr}
+        \toprule
+        Sample & Before & After \\
+        \midrule
+        A & 1.2 & 2.4 \\
+        B & 0.8 & 1.9 \\
+        C & 1.5 & 2.2 \\
+        \bottomrule
+      \end{tabular}
+    \end{center}
+    Say which number matters and why it is surprising or important.
+  }
+  \block{Discussion}{
+    \begin{itemize}
+      \item What the result means for the question in the background.
+      \item How it compares with earlier work.
+      \item The main limitation, stated honestly.
+    \end{itemize}
+  }
+  \block{Conclusions}{
+    \begin{enumerate}
+      \item The main message.
+      \item What it means.
+      \item What comes next.
+    \end{enumerate}
+  }
+\end{columns}
+
+\block[titleleft]{References}{
+  \small [1] A. Author, \emph{Title}, Journal \textbf{1}, 1--10 (2024).
+}
+\end{document}
+` },
+    ],
+  },
+  {
+    id: 'lab',
+    title: 'Lab report',
+    desc: 'Aim, theory, method, results table, discussion and conclusion.',
+    files: [
+      { name: 'main.tex', text: r`\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\usepackage[margin=1in]{geometry}
+\usepackage{hyperref}
+
+\title{Experiment Title}
+\author{Your Name \\ Lab partner: Name \\ Course, Group}
+\date{Experiment date: \today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Two or three sentences: what was measured, how, and the main result with its uncertainty.
+\end{abstract}
+
+\section{Aim}
+State what the experiment sets out to find out or to verify.
+
+\section{Theory}
+Give the relation you test. For example, the period of a pendulum is
+\begin{equation}
+  T = 2\pi\sqrt{\frac{L}{g}}, \label{eq:period}
+\end{equation}
+so that $g = 4\pi^2 L / T^2$ (Eq.~\ref{eq:period}).
+
+\section{Apparatus and method}
+List the equipment and describe the procedure in the past tense, so that someone else could repeat it.
+\begin{enumerate}
+  \item Set up the apparatus as described.
+  \item Measure each quantity several times.
+  \item Record the uncertainty of each instrument.
+\end{enumerate}
+
+\section{Results}
+Table~\ref{tab:data} shows the measurements. Quote values with their uncertainties.
+\begin{table}[htbp]
+  \centering
+  \caption{Measured periods for different lengths.}
+  \label{tab:data}
+  \begin{tabular}{S[table-format=1.2] S[table-format=1.3] S[table-format=1.3]}
+    \toprule
+    {$L$ (\si{\metre})} & {$T$ (\si{\second})} & {$\sigma_T$ (\si{\second})} \\
+    \midrule
+    0.25 & 1.003 & 0.004 \\
+    0.50 & 1.419 & 0.005 \\
+    1.00 & 2.006 & 0.006 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Result: $g = \SI{9.8 \pm 0.2}{\metre\per\second\squared}$.
+
+\section{Discussion}
+Compare with the expected value. Explain the main sources of error and how they could be reduced.
+
+\section{Conclusion}
+One short paragraph that answers the aim.
+
+\begin{thebibliography}{9}
+\bibitem{lab} Lab manual, Course name, year.
+\end{thebibliography}
+\end{document}
+` },
+    ],
+  },
+  {
+    id: 'homework',
+    title: 'Homework',
+    desc: 'Assignment with a header, numbered problems and solutions.',
+    files: [
+      { name: 'main.tex', text: r`\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath, amssymb, amsthm}
+\usepackage[margin=1in]{geometry}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+
+\newcommand{\course}{Course Name}
+\newcommand{\assignment}{Homework 1}
+\newcommand{\student}{Your Name}
+
+\setlength{\headheight}{14pt}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\course}
+\chead{\assignment}
+\rhead{\student}
+\cfoot{\thepage}
+
+\newenvironment{solution}{\begin{proof}[Solution]}{\end{proof}}
+\newcounter{problem}
+\newcommand{\problem}[1][]{\refstepcounter{problem}\medskip\noindent\textbf{Problem \theproblem.}\ #1\par}
+
+\begin{document}
+
+\begin{center}
+  {\Large\bfseries \course}\\[2pt]
+  \assignment \quad Due: date
+\end{center}
+
+\problem Prove that the sum of two even integers is even.
+\begin{solution}
+Let $a = 2m$ and $b = 2n$ with $m, n \in \mathbb{Z}$. Then $a + b = 2(m + n)$, which is even.
+\end{solution}
+
+\problem Solve $x^2 - 5x + 6 = 0$.
+\begin{solution}
+Factorising, $(x - 2)(x - 3) = 0$, so $x = 2$ or $x = 3$.
+\end{solution}
+
+\problem
+\begin{enumerate}[label=(\alph*)]
+  \item Compute $\displaystyle\int_0^1 x^2\,dx$.
+  \item Explain why the result is positive.
+\end{enumerate}
+\begin{solution}
+(a) $\displaystyle\int_0^1 x^2\,dx = \tfrac{1}{3}$.\\
+(b) The integrand is non-negative on $[0,1]$.
+\end{solution}
+
+\end{document}
+` },
+    ],
+  },
+  {
     id: 'blank',
     title: 'Blank',
     desc: 'Just the basics.',

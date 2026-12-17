@@ -4,7 +4,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 U = os.path.join(HERE, 'tpl') + '/'  # page renders: tpl/<id>.png (pdftoppm -r 110 -png -singlefile)
 O = os.path.join(HERE, '..', '..', 'templates') + '/'
 # share of the page width to keep, and where the first ink sits (share of the thumbnail height)
-P = {'article': (.74, .09), 'thesis': (.62, .33), 'ieee': (.8, .06), 'cv': (.78, .07), 'letter': (.8, .12)}
+P = {'article': (.74, .09), 'thesis': (.62, .33), 'ieee': (.8, .06), 'cv': (.78, .07), 'letter': (.8, .12), 'poster': (.8, .03), 'lab': (.74, .09), 'homework': (.74, .09)}
 for t, (k, y) in P.items():
     i = Image.open(U + t + '.png').convert('RGB')
     W, H = i.size

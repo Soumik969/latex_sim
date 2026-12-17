@@ -635,7 +635,7 @@ $('#template-list').innerHTML = TEMPLATES.map((t) => `
 const start = (attr, pic, title, sub) => `<button class="start" ${attr}><span class="sheet-pic">${pic}</span><b>${esc(title)}</b><span>${esc(sub)}</span></button>`;
 const byId = (id) => TEMPLATES.find((t) => t.id === id);
 $('#start-list').innerHTML = start('data-tpl="blank"', tplArt('blank'), 'Blank project', 'Empty document') + start('data-zip', ic('upload'), 'From a .zip', 'Overleaf or your computer')
-  + ['thesis', 'article', 'cv', 'ieee', 'beamer', 'letter'].map((id) => start(`data-tpl="${id}"`, tplArt(id), byId(id).title, 'Template')).join('');
+  + ['thesis', 'article', 'cv', 'ieee', 'beamer', 'letter', 'poster', 'lab', 'homework'].map((id) => start(`data-tpl="${id}"`, tplArt(id), byId(id).title, 'Template')).join('');
 $('#start-list').onclick = (ev) => {
   const b = ev.target.closest('.start');
   if (!b) return;

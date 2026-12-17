@@ -47,7 +47,7 @@ f = await dl(() => p.click('#pick-zip'), 'two.zip'); ok('download ticked', f ===
 await p.click('#pick-all'); ok('tick all', (await p.innerText('#pick-bar b')) === '5 selected'); await p.click('#pick-clear'); ok('clear', !await p.isVisible('#pick-bar'));
 await p.click('#btn-me'); f = await dl(() => p.click('#btn-backup-all'), 'all.zip'); ok('back up all', /^TeXTogether-backup-/.test(f), f);
 // starting
-ok('6 starts shown', await p.locator('.start:visible').count() === 6); await p.click('#btn-more-starts'); ok('show all templates', await p.locator('.start:visible').count() === 8);
+ok('6 starts shown', await p.locator('.start:visible').count() === 6); await p.click('#btn-more-starts'); ok('show all templates', await p.locator('.start:visible').count() === 11);
 ok('template pictures load', await p.evaluate(async () => { const i = [...document.querySelectorAll('.start img')]; await Promise.all(i.map((x) => x.decode())); return i.every((x) => x.naturalWidth); }));
 await p.click('.start[data-tpl=cv]'); ok('template is preselected', await p.isVisible('#new-dlg') && await p.locator('.tpl.sel').getAttribute('data-tpl') === 'cv'); await p.keyboard.press('Escape');
 const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('.start[data-zip]')]); ok('zip card opens the file picker', !!fc);
