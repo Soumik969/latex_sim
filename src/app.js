@@ -3431,7 +3431,16 @@ function renderReview(body) {
 }
 
 // History
-async function renderHistory(body) {
+function renderHistory(body) {
+  const tab = P.histTab || 'file';
+  body.innerHTML = `<div class="hist-tabs" role="tablist"><button type="button" role="tab" data-t="file" class="${tab === 'file' ? 'on' : ''}">This file</button><button type="button" role="tab" data-t="project" class="${tab === 'project' ? 'on' : ''}">Whole project</button></div><div id="hist-body"></div>`;
+  body.querySelector('.hist-tabs').onclick = (e) => {
+    const b = e.target.closest('[data-t]');
+    if (b && b.dataset.t !== tab) { P.histTab = b.dataset.t; renderPanel(); }
+  };
+  (tab === 'project' ? renderProjectHistory : renderFileHistory)(body.querySelector('#hist-body'));
+}
+async function renderFileHistory(body) {
   const F = P.files.get(P.active);
   if (!F || !F.ydoc) { body.innerHTML = '<p class="muted small">Select a text file to see its history.</p>'; return; }
   body.innerHTML = `
@@ -3475,6 +3484,9 @@ function openVersion(F, v) {
       return `<span class="d-${cls}">${esc(t)}</span>`;
     }).join('')
     : '<span class="muted">This version is identical to the current file.</span>';
+  $('#ver-legend').classList.remove('hidden');
+  $('#ver-copy').classList.remove('hidden');
+  $('#ver-restore').textContent = 'Restore this version';
   $('#ver-restore').classList.toggle('hidden', P.readOnly || !changed);
   $('#ver-restore').onclick = async () => {
     if (!confirm('Replace the current file contents with this version? (The current text is saved as a version first.)')) return;
@@ -3488,6 +3500,126 @@ function openVersion(F, v) {
   dlg.showModal();
 }
 $('#ver-close').onclick = () => $('#ver-dlg').close();
+
+// ---------- Whole-project versions ----------
+// Stored with the existing per-file versions (so no new database rules are needed): every text file gets a version document
+// with the same snapId; one of them (the "manifest", on the main file) also has snap: true and the list of files.
+const textFilesNow = () => [...P.files.values()].filter((F) => !F.folder && !F.binary && F.ytext && F.loaded).sort((x, y) => x.name.localeCompare(y.name));
+async function saveProjectVersion(label) {
+  const files = textFilesNow();
+  if (!files.length) throw new Error('No text files to save yet');
+  if ([...P.files.values()].some((F) => !F.folder && !F.binary && !F.loaded)) throw new Error('Still loading files, try again in a second');
+  const snapId = doc(versionsCol(P.pid, files[0].fid)).id;
+  const common = { label: `Project: ${label || 'saved'}`, auto: false, by: user.uid, name: P.me.name, snapId, snapLabel: label || '', ts: serverTimestamp() };
+  const main = files.find((F) => F.fid === P.meta?.mainFile) || files[0];
+  const rest = files.filter((F) => F !== main);
+  for (let i = 0; i < rest.length; i += 20) {
+    const b = writeBatch(db);
+    for (const F of rest.slice(i, i + 20)) b.set(doc(versionsCol(P.pid, F.fid)), { ...common, text: F.ytext.toString(), file: F.name });
+    await b.commit();
+  }
+  // the manifest goes last: a project version only appears in the list once every file is stored
+  await setDoc(doc(versionsCol(P.pid, main.fid)), { ...common, text: main.ytext.toString(), file: main.name, snap: true, snapFiles: files.map((F) => ({ fid: F.fid, name: F.name })) });
+  return snapId;
+}
+async function listProjectVersions() {
+  const found = [];
+  await Promise.all([...P.files.values()].filter((F) => !F.folder && !F.binary).map(async (F) => {
+    try {
+      const s = await getDocs(query(versionsCol(P.pid, F.fid), where('snap', '==', true)));
+      s.docs.forEach((d) => { const v = d.data(); if (v.snap === true) found.push({ id: d.id, mfid: F.fid, ...v }); });
+    } catch { /* a file we can't read is skipped */ }
+  }));
+  return found.sort((x, y) => tsMs(y.ts) - tsMs(x.ts)).slice(0, 100);
+}
+async function renderProjectHistory(body) {
+  body.innerHTML = `
+    ${P.readOnly ? '' : '<div class="row"><button class="primary" id="pv-save">Save a version of the whole project</button></div>'}
+    <p class="muted small">Saves every text file at once under one name, so you can go back to how the whole project looked.</p>
+    <div id="pv-list"><p class="muted small">Loading…</p></div>`;
+  $('#pv-save')?.addEventListener('click', async () => {
+    const label = prompt('Name this version (e.g. "Sent to supervisor")', '');
+    if (label === null) return;
+    $('#pv-save').disabled = true;
+    try { await saveProjectVersion(label.trim()); toast('Version of the whole project saved'); renderPanel(); } catch (e) { toast(niceError(e)); $('#pv-save') && ($('#pv-save').disabled = false); }
+  });
+  const list = await listProjectVersions();
+  if (P?.panel !== 'history' || P.histTab !== 'project' || !$('#pv-list')) return;
+  P.projVersions = list;
+  $('#pv-list').innerHTML = list.map((v, i) => `
+    <div class="ver" data-i="${i}">
+      <div><b>${v.snapLabel ? esc(v.snapLabel) : 'Saved'}</b> <span class="muted small">${new Date(tsMs(v.ts)).toLocaleString()}</span></div>
+      <div class="muted small">by ${esc(v.name)} · ${(v.snapFiles || []).length} file${(v.snapFiles || []).length === 1 ? '' : 's'}</div>
+    </div>`).join('') || emptyHtml('history', 'No project versions yet', 'Save one to be able to go back to all files at once.');
+  $('#pv-list').onclick = (e) => {
+    const it = e.target.closest('.ver');
+    if (it) openProjectVersion(P.projVersions[+it.dataset.i]);
+  };
+}
+async function loadSnapshot(v) {
+  const out = [];
+  await Promise.all((v.snapFiles || []).map(async ({ fid, name }) => {
+    if (fid === v.mfid) { out.push({ fid, name, text: v.text }); return; }
+    const s = await getDocs(query(versionsCol(P.pid, fid), where('snapId', '==', v.snapId), limit(5)));
+    const d = s.docs.map((x) => x.data()).find((x) => x.snapId === v.snapId);
+    out.push({ fid, name, text: d ? d.text : null });
+  }));
+  return out.filter((x) => x.text != null).sort((x, y) => x.name.localeCompare(y.name));
+}
+async function openProjectVersion(v) {
+  const dlg = $('#ver-dlg');
+  const title = `Whole project · ${v.snapLabel || 'Saved'} · ${new Date(tsMs(v.ts)).toLocaleString()}`;
+  $('#ver-title').textContent = title;
+  $('#ver-diff').innerHTML = '<span class="muted">Loading…</span>';
+  $('#ver-legend').classList.add('hidden');
+  $('#ver-copy').classList.add('hidden');
+  $('#ver-restore').classList.add('hidden');
+  $('#ver-restore').textContent = 'Restore all files to this version';
+  dlg.showModal();
+  let snap;
+  try { snap = await loadSnapshot(v); } catch (e) { $('#ver-diff').textContent = niceError(e); return; }
+  const rows = snap.map((s) => {
+    const F = P.files.get(s.fid);
+    if (!F) return { ...s, status: 'was deleted, will be created again', change: true };
+    if (!F.ytext) return { ...s, status: 'unchanged', change: false };
+    const cur = F.ytext.toString();
+    if (cur === s.text) return { ...s, status: 'same as now', change: false };
+    const parts = diffLines(s.text, cur);
+    const add = parts.filter((p) => p.added).reduce((n, p) => n + p.count, 0);
+    const rem = parts.filter((p) => p.removed).reduce((n, p) => n + p.count, 0);
+    return { ...s, status: `will be replaced (${rem} line${rem === 1 ? '' : 's'} back, ${add} removed)`, change: true };
+  });
+  const changed = rows.filter((r) => r.change);
+  const newer = [...P.files.values()].filter((F) => !F.folder && !F.binary && !snap.some((s) => s.fid === F.fid));
+  $('#ver-diff').innerHTML = `<span class="d-same">${esc(`${rows.length} file${rows.length === 1 ? '' : 's'} in this version:\n`)}</span>${rows.map((r) => `<span${r.change ? ' class="d-add"' : ''}>${esc(`  ${r.name}: ${r.status}\n`)}</span>`).join('')}${newer.length ? `<span class="muted">${esc(`\nNot in this version, so left as they are: ${newer.map((F) => F.name).join(', ')}`)}</span>` : ''}`;
+  $('#ver-restore').classList.toggle('hidden', P.readOnly || !changed.length);
+  $('#ver-restore').onclick = async () => {
+    if (!confirm(`Replace ${changed.length} file${changed.length === 1 ? '' : 's'} with the saved version?\n\nA "Before restore" version of the whole project is saved first, so you can undo this.`)) return;
+    $('#ver-restore').disabled = true;
+    try {
+      await saveProjectVersion('Before restore');
+      let n = 0;
+      const skipped = [];
+      for (const r of changed) {
+        const F = P.files.get(r.fid);
+        if (F?.ydoc) { F.ydoc.transact(() => { F.ytext.delete(0, F.ytext.length); F.ytext.insert(0, r.text); }, 'restore'); n++; }
+        else if (!F) {
+          if (nameTaken(r.name)) { skipped.push(r.name); continue; }
+          const ref = doc(filesCol(P.pid));
+          const b = writeBatch(db);
+          b.set(ref, { name: r.name, created: serverTimestamp() });
+          b.set(doc(updatesCol(P.pid, ref.id)), { u: yUpdateFor(r.text), t: serverTimestamp() });
+          await b.commit();
+          n++;
+        }
+      }
+      dlg.close();
+      toast(`Restored ${n} file${n === 1 ? '' : 's'}.${skipped.length ? ` Not restored (name in use): ${skipped.join(', ')}` : ''}`, 6000);
+      if (P.panel === 'history') renderPanel();
+    } catch (e) { toast(niceError(e)); } finally { $('#ver-restore').disabled = false; }
+  };
+}
+
 
 // Chat
 function renderChat(body) {

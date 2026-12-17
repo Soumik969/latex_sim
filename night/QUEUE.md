@@ -8,7 +8,7 @@ Reorder, add or remove lines whenever you like.
 |---|--------|------|------|-------|
 | 1 | published 2026-12-17 | Symbol palette | S | Button in the editor toolbar area or Ctrl+P command; grid of Greek letters, arrows, relations, operators, sets; click inserts the command at the cursor (math-mode aware is a bonus). Searchable by name ("alpha", "arrow"). |
 | 2 | published 2026-12-17 | Insert figure and Insert table | M | Insert figure: pick an image already in the project (or upload) → writes a figure block with \includegraphics, \caption, \label. Insert table: small grid (rows x columns) builds a tabular with booktabs; also paste cells copied from Excel / Google Sheets (tab-separated) to make a table. |
-| 3 | todo | Whole-project versions | M | In History: "Save a version of the whole project" (one label, all text files at once) and a list of project versions with "Restore all files to this version" (saves a "Before restore" version first). Per-file history stays as it is. |
+| 3 | published 2026-12-17 | Whole-project versions | M | In History: "Save a version of the whole project" (one label, all text files at once) and a list of project versions with "Restore all files to this version" (saves a "Before restore" version first). Per-file history stays as it is. |
 | 4 | todo | Tags and Archive on the projects page | M | Per person, not shared: store in a doc only that person can read and write (for example userprefs/{uid}); needs a firestore.rules addition, which the user must paste into Firebase, so say so in the report. Tags: create, colour, assign from the row menu, filter by tag. Archive: hide a project from All without deleting; an Archived tab. |
 | 5 | todo | More templates | S | Poster (A0, tikzposter or beamerposter), Lab report, Homework / assignment. Same format as src/templates.js, plus first-page thumbnails in templates/*.webp (see NIGHT.md). |
 
@@ -21,3 +21,4 @@ Reorder, add or remove lines whenever you like.
 (Each item adds its test file name here; every later item runs them all.)
 - symbols.mjs (item 1)
 - insert.mjs (item 2)
+- projver.mjs (item 3; stub.mjs now also keeps saved versions)

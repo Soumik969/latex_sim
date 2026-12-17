@@ -781,3 +781,8 @@ dialog.ins { width: min(560px, 94vw); }
 .tb-grid input { border: 0; border-radius: 0; padding: 6px 8px; font-size: 14px; background: transparent; }
 .tb-grid input:focus { outline-offset: -2px; }
 .tb-grid input.head { font-weight: 600; background: var(--panel2); }
+
+/* history tabs */
+.hist-tabs { display: flex; gap: 2px; padding: 3px; margin: 0 0 12px; border-radius: 8px; background: var(--bg); }
+.hist-tabs button { flex: 1; border: 0; background: transparent; height: 30px; border-radius: 6px; color: var(--muted); cursor: pointer; font-size: 14px; }
+.hist-tabs button.on { background: var(--panel); color: var(--text); box-shadow: var(--shadow); font-weight: 600; }
