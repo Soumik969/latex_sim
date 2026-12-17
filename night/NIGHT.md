@@ -18,8 +18,9 @@ on 2026-12-17, on one condition: the live site must never be left broken. The ow
 
 ## Steps
 1. Read this file and `night/QUEUE.md`. Take the first `todo` item. If none is left, write a one-line report and stop.
-2. Setup: `npm ci` in the repo root; `npm ci` in `night/tests`; `npx playwright-core install chromium` in `night/tests`
-   (add `--with-deps` if Chromium fails to start for missing libraries).
+2. Setup: `npm ci` in the repo root; `npm ci` in `night/tests`. The tests use the Chromium already installed on the cloud
+   machine (/opt/pw-browsers, found by night/tests/browser.mjs); the cloud blocks Playwright's own download, so do not try
+   `playwright install`. If no browser is found, say so in the report and do not publish.
 3. Build the item in `src/`, `style.css`, `index.html` as needed, following the design rules below.
 4. `npm run build` in the repo root. It stamps `?v=<hash>` on the links in index.html: always commit index.html together with dist/.
 5. Test (fake Firebase, no real data) in `night/tests`:
