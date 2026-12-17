@@ -27,7 +27,8 @@ import { zipSync, unzipSync } from 'fflate';
 import { diffLines } from 'diff';
 import { TEMPLATES } from './templates.js';
 import { parseLog, countWords, explainError } from './latex.js';
-import { mathPreview, macrosFrom } from './mathpreview.js';
+import { mathPreview, macrosFrom, mathAt } from './mathpreview.js';
+import { SYMBOL_GROUPS, findSymbols, symbolInsert } from './symbols.js';
 import { imageToAsciiPdf, isImageName, mimeFor } from './images.js';
 import { PdfView } from './pdfview.js';
 import { latexCompletions } from './complete.js';
@@ -2729,6 +2730,7 @@ function paletteCommands() {
     { label: 'Reset the layout', run: resetLayout },
     { label: 'Fold everything', key: 'Ctrl+Alt+[', run: () => P.view && foldAll(P.view) },
     { label: 'Unfold everything', key: 'Ctrl+Alt+]', run: () => P.view && unfoldAll(P.view) },
+    ...(ro ? [] : [{ label: 'Insert a symbol…', run: () => setTimeout(openSymbols, 0) }]),
     { label: 'Go to line…', key: 'Ctrl+G', run: () => setTimeout(() => openPalette(':'), 0) },
     { label: 'Go to section…', key: 'Ctrl+Shift+O', run: () => setTimeout(() => openPalette('@'), 0) },
     { label: 'Search in all files', key: 'Ctrl+Shift+F', run: () => openSearch() },
@@ -2832,6 +2834,78 @@ $('#palette-input').addEventListener('blur', () => setTimeout(() => { if (!$('#p
 $('#palette-list').addEventListener('mousedown', (e) => e.preventDefault());
 $('#palette-list').addEventListener('click', (e) => { const li = e.target.closest('li[data-i]'); if (li) runPalette(+li.dataset.i); });
 $('#btn-palette').onclick = () => openPalette();
+
+// ---------- Symbol palette: Greek letters, arrows, relations, operators, sets ----------
+const sym = { group: 'all', sel: 0, list: [] };
+function symbolsOpen() { return !$('#symbols').classList.contains('hidden'); }
+function renderSymbols() {
+  const q = $('#sym-q').value;
+  let list = findSymbols(q);
+  if (!q.trim() && sym.group !== 'all') list = list.filter((s) => s.group === SYMBOL_GROUPS.find((g) => g.id === sym.group)?.title);
+  sym.list = list;
+  sym.sel = clamp(sym.sel, 0, Math.max(0, list.length - 1));
+  $('#sym-tabs').innerHTML = [{ id: 'all', title: 'All' }, ...SYMBOL_GROUPS].map((g) => `<button type="button" role="tab" data-g="${g.id}" class="${!q.trim() && g.id === sym.group ? 'on' : ''}">${esc(g.title)}</button>`).join('');
+  $('#sym-grid').innerHTML = list.length
+    ? list.map((s, i) => `<button type="button" class="sym${i === sym.sel ? ' sel' : ''}" data-i="${i}" title="${esc(s.cmd)}" aria-label="${esc(s.words.split(' ')[0])}"><span class="sym-ch">${esc(s.ch)}</span></button>`).join('')
+    : '<p class="muted small sym-none">No symbol with that name. Try "alpha", "arrow" or "subset".</p>';
+  symInfo();
+  $('#sym-grid .sel')?.scrollIntoView({ block: 'nearest' });
+}
+function symInfo() {
+  const cur = sym.list[sym.sel];
+  $('#sym-info').innerHTML = cur ? `<code>${esc(cur.cmd)}</code><span class="muted">${esc(cur.group)}</span>` : '';
+}
+function openSymbols() {
+  if (!P || $('#view-editor').classList.contains('hidden') || P.readOnly) return;
+  if (!P.view) { toast('Open a text file first to insert a symbol.'); return; }
+  $('#symbols').classList.remove('hidden');
+  $('#btn-symbols').setAttribute('aria-expanded', 'true');
+  sym.sel = 0;
+  renderSymbols();
+  $('#sym-q').focus();
+}
+function closeSymbols(refocus = true) {
+  if (!symbolsOpen()) return;
+  $('#symbols').classList.add('hidden');
+  $('#btn-symbols').setAttribute('aria-expanded', 'false');
+  if (refocus) P?.view?.focus();
+}
+function insertSymbol(s) {
+  const v = P?.view;
+  if (!v || P.readOnly || !s) return;
+  const { from, to } = v.state.selection.main;
+  const inMath = !!mathAt(v.state.doc, from);
+  const { text, cursor } = symbolInsert(s.cmd, inMath, v.state.doc.sliceString(to, to + 1));
+  v.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + cursor }, scrollIntoView: true, userEvent: 'input' });
+}
+$('#btn-symbols').onclick = () => (symbolsOpen() ? closeSymbols() : openSymbols());
+$('#sym-q').addEventListener('input', () => { sym.sel = 0; renderSymbols(); });
+$('#sym-q').addEventListener('keydown', (e) => {
+  const cols = Math.max(1, Math.floor($('#sym-grid').clientWidth / (($('#sym-grid .sym')?.offsetWidth || 40) + 4)));
+  const mv = (d) => { e.preventDefault(); if (sym.list.length) { sym.sel = clamp(sym.sel + d, 0, sym.list.length - 1); renderSymbols(); } };
+  if (e.key === 'ArrowRight') mv(1);
+  else if (e.key === 'ArrowLeft') mv(-1);
+  else if (e.key === 'ArrowDown') mv(cols);
+  else if (e.key === 'ArrowUp') mv(-cols);
+  else if (e.key === 'Enter') { e.preventDefault(); insertSymbol(sym.list[sym.sel]); }
+  else if (e.key === 'Escape') { e.preventDefault(); closeSymbols(); }
+});
+$('#symbols').addEventListener('mousedown', (e) => { if (e.target !== $('#sym-q')) e.preventDefault(); });
+$('#sym-tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-g]');
+  if (!b) return;
+  $('#sym-q').value = ''; sym.group = b.dataset.g; sym.sel = 0; renderSymbols();
+});
+$('#sym-grid').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-i]');
+  if (b) { sym.sel = +b.dataset.i; insertSymbol(sym.list[sym.sel]); renderSymbols(); }
+});
+$('#sym-grid').addEventListener('mouseover', (e) => {
+  const b = e.target.closest('[data-i]');
+  if (b && +b.dataset.i !== sym.sel) { $('#sym-grid .sel')?.classList.remove('sel'); b.classList.add('sel'); sym.sel = +b.dataset.i; symInfo(); }
+});
+$('#sym-close').onclick = () => closeSymbols();
+document.addEventListener('mousedown', (e) => { if (symbolsOpen() && !e.target.closest('#symbols, #btn-symbols')) closeSymbols(false); }, true);
 
 // keyboard shortcuts (capture phase so they work inside the editor too)
 document.addEventListener('keydown', (e) => {

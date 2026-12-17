@@ -748,3 +748,21 @@ body.resizing iframe, body.resizing-h iframe, body.resizing .pdfview { pointer-e
 .find-list .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .find-list mark { background: color-mix(in srgb, var(--accent, #1b4bc2) 22%, transparent); color: inherit; border-radius: 2px; }
 .files-acts, .files-acts .edit-only { display: inline-flex; align-items: center; }
+
+/* symbol palette */
+.symbols { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); width: min(460px, 94vw); z-index: 600; background: var(--panel); border: 1px solid var(--border2); border-radius: 10px; box-shadow: var(--shadow-lg); display: flex; flex-direction: column; overflow: hidden; }
+.sym-head { display: flex; align-items: center; border-bottom: 1px solid var(--border); }
+.sym-head input { flex: 1; min-width: 0; border: 0; border-radius: 0; padding: 11px 14px; font-size: 15px; background: transparent; outline: none; }
+.sym-head .icon { margin-right: 6px; }
+.sym-tabs { display: flex; gap: 2px; padding: 6px 8px 0; overflow-x: auto; scrollbar-width: none; }
+.sym-tabs button { flex: none; border: 0; background: transparent; padding: 4px 9px; border-radius: 5px; color: var(--muted); font-size: 13.5px; cursor: pointer; }
+.sym-tabs button:hover { background: var(--panel2); }
+.sym-tabs button.on { color: var(--accent); background: var(--accent-l); font-weight: 600; }
+.sym-grid { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; height: 220px; overflow: auto; align-content: flex-start; }
+.sym { width: 40px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid transparent; background: transparent; border-radius: 6px; cursor: pointer; color: var(--text); font-size: 19px; line-height: 1; }
+.sym .sym-ch { font-family: "STIX Two Math", "Cambria Math", "Libertinus Math", "Noto Sans Math", "Segoe UI Symbol", serif; }
+.sym:hover, .sym.sel { background: var(--accent-l); border-color: var(--accent-ring); }
+.sym-none { padding: 6px; margin: 0; }
+.sym-info { display: flex; justify-content: space-between; gap: 10px; padding: 7px 14px; border-top: 1px solid var(--border); min-height: 32px; }
+.sym-info code { font-family: ui-monospace, Menlo, Consolas, monospace; color: var(--text); }
+.sb-narrow #btn-symbols .sym-lbl { display: none; }
