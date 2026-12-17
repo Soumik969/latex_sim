@@ -1,0 +1,3 @@
+import http from 'http'; import fs from 'fs'; import path from 'path';
+const T={webmanifest:'application/manifest+json',woff2:'font/woff2',html:'text/html',css:'text/css',js:'text/javascript',mjs:'text/javascript',svg:'image/svg+xml',pdf:'application/pdf',png:'image/png'};
+http.createServer((q,r)=>{let p=decodeURIComponent(new URL(q.url,'http://x').pathname);if(p==='/')p='/index.html';const f=path.join(import.meta.dirname,'site',path.normalize(p));fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);return r.end()}r.writeHead(200,{'content-type':T[f.split('.').pop()]||'text/plain','cache-control':'no-store'});r.end(d)})}).listen(8080,'127.0.0.1',()=>console.log('up'));

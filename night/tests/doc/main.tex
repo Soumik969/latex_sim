@@ -1,0 +1,32 @@
+\documentclass[11pt]{article}
+\usepackage{amsmath,graphicx,booktabs,lipsum}
+\usepackage[colorlinks]{hyperref}
+\title{Thermal drift in gated quantum dots}
+\author{P. Nair \and M. Okafor \and L. Brandt}
+\date{December 2026}
+\begin{document}
+\maketitle
+\begin{abstract}
+We measure how the charge stability diagram of a double quantum dot shifts with temperature, and give a model with a single free parameter that accounts for the drift.
+\end{abstract}
+\section{Introduction}
+\label{sec:intro}
+\lipsum[1]
+\section{Model}
+The detuning energy follows
+\begin{equation}
+  \varepsilon(T) = \varepsilon_0 + \alpha k_{\mathrm B} T
+  \ln\!\left(\frac{n_1}{n_2}\right),
+  \label{eq:drift}
+\end{equation}
+where $\alpha$ is the lever arm. Equation~\eqref{eq:drift} holds below 1\,K.
+\begin{table}[h]\centering
+\begin{tabular}{lrr}\toprule
+Device & $\alpha$ & Drift (\textmu eV/K)\\\midrule
+A1 & 0.12 & 8.4\\ A2 & 0.11 & 7.9\\ B1 & 0.15 & 10.2\\\bottomrule
+\end{tabular}\caption{Fitted lever arms.}\end{table}
+\section{Results}
+\lipsum[2-5]
+\section{Conclusion}
+\lipsum[6]
+\end{document}

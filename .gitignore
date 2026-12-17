@@ -1,3 +1,7 @@
 node_modules/
 .env
 *.log
+night/tests/site/
+night/tests/tpl/
+night/**/*.png
+night/tests/*.zip

@@ -1,0 +1,13 @@
+import { launch } from './browser.mjs';
+import { chromium } from 'playwright-core';
+const b = await launch();
+let p = await (await b.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+await p.goto('http://127.0.0.1:8080/'); await p.waitForTimeout(1200);
+await p.click('#dash-nav [data-f=trash]'); await p.waitForTimeout(200);
+await p.evaluate(() => document.querySelector('h1').scrollIntoView());
+await p.screenshot({ path: 'look-trash.png' });
+p = await (await b.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true })).newPage();
+await p.goto('http://127.0.0.1:8080/'); await p.waitForTimeout(1200);
+await p.evaluate(() => document.querySelector('h1').scrollIntoView());
+await p.screenshot({ path: 'look-phone.png' });
+await b.close();

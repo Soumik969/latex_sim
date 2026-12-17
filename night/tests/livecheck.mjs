@@ -1,0 +1,44 @@
+import { launch } from './browser.mjs';
+// After publishing: waits for GitHub Pages to serve the new build, then checks the live site.
+// Usage: node livecheck.mjs   (run from this folder). Exit code 0 = good, 1 = problem (details printed).
+import { chromium } from 'playwright-core';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+
+const R = new URL('../../', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+const SITE = 'https://soumik969.github.io/latex_sim/';
+const want = readFileSync(R + 'index.html', 'utf8').match(/dist\/app\.js\?v=(\w+)/)[1];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const problems = [];
+
+// 1. wait up to 10 minutes for the new index.html
+let live = '';
+for (let i = 0; i < 40; i++) {
+  live = (await (await fetch(`${SITE}index.html?nc=${Date.now()}`)).text()).match(/dist\/app\.js\?v=(\w+)/)?.[1] || '';
+  if (live === want) break;
+  await sleep(15000);
+}
+if (live !== want) problems.push(`live site still serves app.js ${live}, expected ${want} after 10 minutes`);
+
+// 2. the main files online are byte-identical to the repo
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+for (const f of ['index.html', 'style.css', 'dist/app.js', 'sw.js']) {
+  const a = sha(Buffer.from(await (await fetch(`${SITE}${f}?nc=${Date.now()}`)).arrayBuffer()));
+  if (a !== sha(readFileSync(R + f))) problems.push(`${f} online differs from the repo`);
+}
+
+// 3. the page loads in a real browser without errors (signed out: the sign-in page must show)
+const b = await launch();
+const p = await (await b.newContext()).newPage();
+const errs = [];
+p.on('pageerror', (e) => errs.push(e.message));
+p.on('console', (m) => { if (m.type() === 'error' && !/favicon|ERR_BLOCKED_BY_CLIENT/.test(m.text())) errs.push(m.text()); });
+await p.goto(SITE);
+await p.waitForTimeout(6000);
+const view = await p.evaluate(() => [...document.querySelectorAll('.view')].find((v) => !v.classList.contains('hidden'))?.id);
+if (view !== 'view-login') problems.push(`expected the sign-in page, got ${view}`);
+if (errs.length) problems.push(`browser errors: ${errs.join(' | ')}`);
+await b.close();
+
+console.log(problems.length ? `LIVE CHECK FAILED\n- ${problems.join('\n- ')}` : `live check passed (app.js ${want})`);
+process.exit(problems.length ? 1 : 0);
