@@ -42,6 +42,17 @@ service cloud.firestore {
         && d.admins.size() <= 50 && d.domains.size() <= 50 && d.emails.size() <= 1000;
     }
 
+    // Private per-person settings: project tags and the archive. Only that person can read or write their own document.
+    match /userprefs/{uid} {
+      allow read: if signedIn() && uid == request.auth.uid;
+      allow create, update: if signedIn() && uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['tags', 'assign', 'archived'])
+        && request.resource.data.tags is list && request.resource.data.tags.size() <= 50
+        && request.resource.data.assign is map
+        && request.resource.data.archived is list && request.resource.data.archived.size() <= 2000;
+      allow delete: if signedIn() && uid == request.auth.uid;
+    }
+
     match /projects/{pid} {
       function oldViewers() { return resource.data.get('viewers', []); }
       function newViewers() { return request.resource.data.get('viewers', []); }

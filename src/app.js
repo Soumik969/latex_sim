@@ -314,7 +314,7 @@ $('#btn-install').onclick = async () => {
 
 // ---------- Dashboard ----------
 let dashUnsub = null;
-const stopDash = () => { if (dashUnsub) { dashUnsub(); dashUnsub = null; } };
+const stopDash = () => { if (dashUnsub) { dashUnsub(); dashUnsub = null; } if (prefsUnsub) { prefsUnsub(); prefsUnsub = null; } };
 
 // "3 Dec", "yesterday", "2 hours ago"
 function whenText(ms) {
@@ -327,7 +327,22 @@ function whenText(ms) {
 }
 let dashList = [];
 let shareOnOpen = null; // project to open with the share dialog showing
-let dashFilter = 'all'; // all, mine, shared, trash
+let dashFilter = 'all'; // all, mine, shared, archived, trash
+let tagFilter = null; // a tag id, or null
+// Tags and Archive belong to one person: stored in userprefs/<uid>, which only that person can read or write.
+let prefs = { tags: [], assign: {}, archived: [] };
+let prefsUnsub = null;
+const TAG_COLORS = ['#1b4bc2', '#2f855a', '#b7791f', '#c53030', '#6b46c1', '#0987a0', '#b83280', '#4a5568'];
+const isArchived = (p) => prefs.archived.includes(p.id);
+const tagsOf = (p) => (prefs.assign[p.id] || []).map((id) => prefs.tags.find((t) => t.id === id)).filter(Boolean);
+async function savePrefs() {
+  const assign = {};
+  for (const [pid, ids] of Object.entries(prefs.assign)) { const k = ids.filter((id) => prefs.tags.some((t) => t.id === id)); if (k.length) assign[pid] = k; }
+  prefs.assign = assign;
+  renderDash();
+  try { await setDoc(doc(db, 'userprefs', user.uid), { tags: prefs.tags, assign: prefs.assign, archived: prefs.archived }); }
+  catch (e) { toast(`Could not save your tags and archive: ${niceError(e)}`); }
+}
 // Deleted projects go to the owner's Trash first and are deleted for good after 30 days.
 const TRASH_DAYS = 30;
 const trashedMs = (p) => tsMs(p.trashed);
@@ -341,13 +356,16 @@ $('#dash-sort').value = localStorage.getItem('tt-sort') || 'when';
 if (!$('#dash-sort').value) $('#dash-sort').value = 'when';
 function renderDash() {
   const q = $('#dash-search').value.trim().toLowerCase();
-  const live = dashList.filter((p) => !p.trashed);
-  const groups = { all: live, mine: live.filter(isMine), shared: live.filter((p) => !isMine(p)), trash: dashList.filter((p) => p.trashed && isMine(p)) };
+  const everLive = dashList.filter((p) => !p.trashed);
+  const live = everLive.filter((p) => !isArchived(p));
+  const groups = { all: live, mine: live.filter(isMine), shared: live.filter((p) => !isMine(p)), archived: everLive.filter(isArchived), trash: dashList.filter((p) => p.trashed && isMine(p)) };
+  if (tagFilter && !prefs.tags.some((t) => t.id === tagFilter)) tagFilter = null;
   const inTrash = dashFilter === 'trash';
   const newest = inTrash ? (a, b) => trashedMs(b) - trashedMs(a) : (a, b) => modifiedMs(b) - modifiedMs(a);
   const text = (f) => (a, b) => f(a).localeCompare(f(b), undefined, { numeric: true }) || newest(a, b);
   const shown = groups[dashFilter]
-    .filter((p) => !q || p.name.toLowerCase().includes(q) || (p.ownerEmail || '').toLowerCase().includes(q))
+    .filter((p) => !q || p.name.toLowerCase().includes(q) || (p.ownerEmail || '').toLowerCase().includes(q) || tagsOf(p).some((t) => t.name.toLowerCase().includes(q)))
+    .filter((p) => !tagFilter || (prefs.assign[p.id] || []).includes(tagFilter))
     .sort({ when: newest, name: text((p) => p.name.toLowerCase()), owner: text((p) => (isMine(p) ? '' : nick(p.ownerEmail))) }[$('#dash-sort').value]);
   for (const b of document.querySelectorAll('#dash-nav button')) {
     b.classList.toggle('on', b.dataset.f === dashFilter);
@@ -356,8 +374,12 @@ function renderDash() {
   }
   for (const id of picked) if (!shown.some((p) => p.id === id)) picked.delete(id);
   $('#dash-nav [data-f=trash]').classList.toggle('hidden', !groups.trash.length && !inTrash);
-  $('#no-projects').classList.toggle('hidden', live.length > 0 || inTrash);
-  $('#no-match').classList.toggle('hidden', shown.length > 0 || (!live.length && !inTrash));
+  $('#dash-nav [data-f=archived]').classList.toggle('hidden', !groups.archived.length && dashFilter !== 'archived');
+  if (dashFilter === 'archived' && !groups.archived.length) { dashFilter = 'all'; return renderDash(); }
+  $('#tag-bar').classList.toggle('hidden', !prefs.tags.length);
+  $('#tag-bar').innerHTML = prefs.tags.length ? `<span class="muted small">Tags</span>${prefs.tags.map((t) => `<button type="button" class="tag-chip${tagFilter === t.id ? ' on' : ''}" data-tag="${t.id}" aria-pressed="${tagFilter === t.id}"><i style="background:${t.color}"></i>${esc(t.name)}</button>`).join('')}${tagFilter ? '<button type="button" class="link" data-tag="">Clear</button>' : ''}` : '';
+  $('#no-projects').classList.toggle('hidden', everLive.length > 0 || inTrash);
+  $('#no-match').classList.toggle('hidden', shown.length > 0 || (!everLive.length && !inTrash));
   $('#no-match').innerHTML = inTrash
     ? `<b>Trash is empty</b><span class="muted">Deleted projects stay here for ${TRASH_DAYS} days, so you can restore them.</span>`
     : '<b>Nothing here</b><span class="muted">No project matches this search or tab.</span>';
@@ -365,7 +387,8 @@ function renderDash() {
   $('#project-table').classList.toggle('trash', inTrash);
   $('#dash-sub').textContent = !shown.length ? ''
     : inTrash ? `Projects in Trash are deleted for good ${TRASH_DAYS} days after they were deleted. Collaborators can't open them meanwhile.`
-      : `${shown.length} of ${live.length} project${live.length === 1 ? '' : 's'}`;
+      : dashFilter === 'archived' ? 'Archived projects are hidden from All, Owned and Shared. Open the menu of a project to unarchive it.'
+        : `${shown.length} of ${live.length} project${live.length === 1 ? '' : 's'}`;
   const face = (e, owner) => `<span class="face" title="${esc(e)}${owner ? ' (owner)' : ''}">${owner ? ic('crown') : ''}<span class="avatar" style="background:${colorFor(e).color}">${esc(initials(nick(e)))}</span></span>`;
   $('#project-list').innerHTML = shown.map((p) => {
     const role = roleOf(p, myEmail());
@@ -377,7 +400,7 @@ function renderDash() {
     return `
       <tr class="proj-card" data-pid="${p.id}">
         <td class="c-pick"><input type="checkbox" aria-label="Select ${esc(p.name)}" ${picked.has(p.id) ? 'checked' : ''}></td>
-        <td class="c-title">${inTrash ? `<span class="name" title="${esc(p.name)}">${esc(p.name)}</span>` : `<a href="#/p/${p.id}" title="${esc(p.name)}">${esc(p.name)}</a>`}${role !== 'edit' ? `<span class="tag">${ROLE_LABEL[role]}</span>` : ''}</td>
+        <td class="c-title">${inTrash ? `<span class="name" title="${esc(p.name)}">${esc(p.name)}</span>` : `<a href="#/p/${p.id}" title="${esc(p.name)}">${esc(p.name)}</a>`}${role !== 'edit' ? `<span class="tag">${ROLE_LABEL[role]}</span>` : ''}${inTrash ? '' : tagsOf(p).map((t) => `<span class="tag-dot" title="Tag: ${esc(t.name)}"><i style="background:${t.color}"></i>${esc(t.name)}</span>`).join('')}</td>
         <td class="c-people">${people.slice(0, 4).map((e, i) => face(e, i === 0)).join('')}${people.length > 4 ? `<span class="muted">+${people.length - 4}</span>` : ''}</td>
         <td class="c-when" title="${inTrash ? 'Deleted ' : ''}${esc(new Date(ms).toLocaleString())}">${inTrash ? 'Deleted ' : ''}${esc(agoText(ms))} <small>${esc(by)}</small></td>
         <td class="c-acts"><button class="icon" data-menu title="More options" aria-label="Options for ${esc(p.name)}" aria-haspopup="true">${ic('dots')}</button></td>
@@ -414,6 +437,12 @@ $('#dash-nav').onclick = (ev) => {
   const b = ev.target.closest('button');
   if (b) { dashFilter = b.dataset.f; renderDash(); }
 };
+$('#tag-bar').onclick = (ev) => {
+  const b = ev.target.closest('[data-tag]');
+  if (!b) return;
+  tagFilter = b.dataset.tag && b.dataset.tag !== tagFilter ? b.dataset.tag : null;
+  renderDash();
+};
 $('#dash-sort').onchange = (e) => { localStorage.setItem('tt-sort', e.target.value); renderDash(); };
 
 // ---------- Small pop-up menus ----------
@@ -440,7 +469,11 @@ function placeMenu() {
   if (!menuFrom || !menu) return;
   const r = menuFrom.getBoundingClientRect();
   if (r.bottom < 0 || r.top > innerHeight) return closeMenu(); // its button scrolled away
-  const below = r.bottom + 4 + menu.offsetHeight < innerHeight - 8;
+  menu.style.maxHeight = '';
+  const roomBelow = innerHeight - r.bottom - 12, roomAbove = r.top - 12;
+  const below = menu.offsetHeight + 4 <= roomBelow || roomBelow >= roomAbove;
+  // a menu taller than the room it has scrolls inside itself instead of covering its button
+  if (menu.offsetHeight + 4 > (below ? roomBelow : roomAbove)) menu.style.maxHeight = `${Math.max(120, (below ? roomBelow : roomAbove) - 4)}px`;
   menu.style.top = `${below ? r.bottom + 4 : Math.max(8, r.top - 4 - menu.offsetHeight)}px`;
   menu.style.left = `${Math.max(8, Math.min(r.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8))}px`;
 }
@@ -458,6 +491,60 @@ window.addEventListener('resize', () => closeMenu());
 window.addEventListener('hashchange', () => closeMenu());
 $('#btn-me').onclick = (e) => openMenu($('#me-menu'), e.currentTarget);
 $('#me-menu').addEventListener('click', (e) => { if (e.target.closest('button')) closeMenu(); });
+
+// ---------- Tag dialog (assign tags to one project, create / rename / delete tags) ----------
+let tagPid = null, newColor = TAG_COLORS[0];
+function renderTagDialog() {
+  const have = new Set(prefs.assign[tagPid] || []);
+  $('#tag-list').innerHTML = prefs.tags.map((t) => `
+    <div class="tag-row"><label class="chk"><input type="checkbox" data-t="${t.id}" ${have.has(t.id) ? 'checked' : ''}><span class="tag-dot plain"><i style="background:${t.color}"></i>${esc(t.name)}</span></label>
+      <button type="button" class="icon" data-ren="${t.id}" title="Rename tag" aria-label="Rename ${esc(t.name)}">${ic('pencil')}</button>
+      <button type="button" class="icon" data-del="${t.id}" title="Delete tag" aria-label="Delete ${esc(t.name)}">${ic('trash')}</button></div>`).join('') || '<p class="muted small">No tags yet. Make one below, for example "Thesis" or "Paper".</p>';
+  $('#tag-colors').innerHTML = TAG_COLORS.map((c) => `<button type="button" class="swatch${c === newColor ? ' on' : ''}" data-c="${c}" style="background:${c}" title="Colour" aria-label="Colour ${c}" aria-pressed="${c === newColor}"></button>`).join('');
+}
+function openTagDialog(p) {
+  tagPid = p.id;
+  $('#tag-title').textContent = `Tags for “${p.name}”`;
+  $('#tag-name').value = '';
+  renderTagDialog();
+  $('#tag-dlg').showModal();
+}
+$('#tag-list').addEventListener('change', (e) => {
+  const c = e.target.closest('[data-t]');
+  if (!c) return;
+  const cur = new Set(prefs.assign[tagPid] || []);
+  c.checked ? cur.add(c.dataset.t) : cur.delete(c.dataset.t);
+  prefs.assign[tagPid] = [...cur];
+  savePrefs();
+});
+$('#tag-list').addEventListener('click', (e) => {
+  const r = e.target.closest('[data-ren]'), d = e.target.closest('[data-del]');
+  if (r) {
+    const t = prefs.tags.find((x) => x.id === r.dataset.ren);
+    const n = prompt('Rename tag', t.name)?.trim().slice(0, 40);
+    if (n && n !== t.name) { t.name = n; savePrefs(); renderTagDialog(); }
+  } else if (d) {
+    const t = prefs.tags.find((x) => x.id === d.dataset.del);
+    if (!confirm(`Delete the tag "${t.name}"? It is removed from all your projects. The projects themselves are not touched.`)) return;
+    prefs.tags = prefs.tags.filter((x) => x.id !== t.id);
+    savePrefs(); renderTagDialog();
+  }
+});
+$('#tag-colors').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (b) { newColor = b.dataset.c; renderTagDialog(); } });
+$('#tag-new').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = $('#tag-name').value.trim().slice(0, 40);
+  if (!name) return;
+  if (prefs.tags.length >= 50) return toast('That is plenty of tags. Delete one you no longer use first.');
+  if (prefs.tags.some((t) => t.name.toLowerCase() === name.toLowerCase())) return toast('You already have a tag with that name.');
+  const id = Math.random().toString(36).slice(2, 8);
+  prefs.tags = [...prefs.tags, { id, name, color: newColor }];
+  prefs.assign[tagPid] = [...new Set([...(prefs.assign[tagPid] || []), id])]; // a new tag goes on this project
+  $('#tag-name').value = '';
+  savePrefs(); renderTagDialog();
+});
+$('#tag-close').onclick = () => $('#tag-dlg').close();
+
 let rowPid = null;
 function openRowMenu(p, btn) {
   const item = (act, icon, label, cls = '') => `<button data-act="${act}" class="${cls}">${ic(icon)}${label}</button>`;
@@ -466,7 +553,7 @@ function openRowMenu(p, btn) {
   $('#row-menu').innerHTML = p.trashed
     ? item('restore', 'reset', 'Restore') + item('zip', 'download', 'Download as .zip') + '<hr>' + item('purge', 'trash', 'Delete forever', 'danger')
     : item('open', 'arrow-right', 'Open') + (edit ? item('rename', 'pencil', 'Rename') : '') + item('copy', 'copy', 'Make a copy') + item('zip', 'download', 'Download as .zip')
-      + (edit ? item('invite', 'user-plus', 'Invite collaborators') : '') + '<hr>' + (isMine(p) ? item('delete', 'trash', 'Move to Trash', 'danger') : item('leave', 'logout', 'Leave project', 'danger'));
+      + (edit ? item('invite', 'user-plus', 'Invite collaborators') : '') + '<hr>' + item('tags', 'tag', 'Tags…') + item(isArchived(p) ? 'unarchive' : 'archive', 'archive', isArchived(p) ? 'Unarchive' : 'Archive') + '<hr>' + (isMine(p) ? item('delete', 'trash', 'Move to Trash', 'danger') : item('leave', 'logout', 'Leave project', 'danger'));
   openMenu($('#row-menu'), btn);
 }
 // several projects become one zip with a folder for each
@@ -512,6 +599,12 @@ function showDash() {
     renderDash();
     purgeOldTrash();
   }, (e) => toast(niceError(e)));
+  if (prefsUnsub) prefsUnsub();
+  prefsUnsub = onSnapshot(doc(db, 'userprefs', user.uid), (s) => {
+    const d = s.exists() ? s.data() : {};
+    prefs = { tags: d.tags || [], assign: d.assign || {}, archived: d.archived || [] };
+    renderDash();
+  }, () => {}); // not allowed yet (rules not published): tags and archive simply stay empty
 }
 
 async function deleteAll(docs) {
@@ -559,6 +652,13 @@ $('#row-menu').onclick = async (ev) => {
     updateDoc(projDoc(pid), { members: arrayRemove(me), viewers: arrayRemove(me), commenters: arrayRemove(me) }).catch((e) => toast(niceError(e)));
     return;
   }
+  if (act === 'archive' || act === 'unarchive') {
+    prefs.archived = act === 'archive' ? [...new Set([...prefs.archived, pid])] : prefs.archived.filter((x) => x !== pid);
+    savePrefs();
+    toast(act === 'archive' ? `Archived "${pname}". Find it under Archived.` : `"${pname}" is back in your projects.`, 6000, { label: 'Undo', run: () => { prefs.archived = act === 'archive' ? prefs.archived.filter((x) => x !== pid) : [...new Set([...prefs.archived, pid])]; savePrefs(); } });
+    return;
+  }
+  if (act === 'tags') { openTagDialog(p); return; }
   if (act === 'copy') { copyProject(p); return; }
   if (act === 'restore') { restoreProject(p); return; }
   if (act === 'delete') {
