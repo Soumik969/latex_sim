@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign-in mockup</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<link rel="stylesheet" href="ui.css">
+<style>
+.pg { height: 100vh; min-height: 620px; overflow: hidden; background: var(--page); display: flex; flex-direction: column; align-items: center; }
+.bar { width: 100%; height: 60px; flex: none; display: flex; align-items: center; padding: 0 28px; }
+h1 { font: 600 clamp(36px, 4.3vw, 60px)/1.06 var(--font); letter-spacing: -.026em; text-align: center; margin-top: clamp(16px, 4.2vh, 40px); padding: 0 20px; text-wrap: balance; }
+.ui p.s { font-size: 21px; line-height: 29px; letter-spacing: -.017em; color: var(--ink2); text-align: center; max-width: 34ch; margin: 14px 20px 24px; text-wrap: balance; }
+.b { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.b .btn { height: 44px; padding: 0 22px; font-size: 17px; letter-spacing: -.013em; }
+.b .g { background: var(--ink); color: var(--page); } .b .g:hover { background: color-mix(in srgb, var(--ink) 88%, var(--page)); }
+.g svg { width: 18px; height: 18px; margin-left: -4px; }
+.shot { width: min(1180px, 88vw); margin-top: 44px; border-radius: 14px 14px 0 0; box-shadow: var(--sh-sheet); display: block; }
+.dk { display: none; } [data-theme="dark"] .dk { display: block; } [data-theme="dark"] .lt { display: none; }
+form { width: min(340px, 90vw); display: grid; gap: 10px; }
+form label { font-size: 13px; color: var(--ink2); display: grid; gap: 4px; }
+form .fld { height: 44px; font-size: 17px; border-radius: 11px; }
+.er { display: flex; gap: 6px; align-items: center; color: var(--red); font-size: 13px; } .er .i { width: 14px; height: 14px; }
+.em .fld.x { box-shadow: inset 0 0 0 1.5px var(--red); }
+</style>
+<script src="ui.js"></script>
+</head>
+<body class="ui">
+<div class="pg">
+  <div class="bar"><span class="mark" data-logo="word"></span></div>
+  <h1>Write the paper together.</h1>
+  <p class="s">A shared LaTeX editor. Everyone types in the same file, and the PDF is right beside it.</p>
+  <div class="b" id="b"></div>
+  <img class="shot lt" src="img/editor-light.webp" alt="The TeXTogether editor"><img class="shot dk" src="img/editor-dark.webp" alt="The TeXTogether editor">
+</div>
+<script>
+const G = '<svg viewBox="0 0 24 24"><path fill="#4285F4" d="M22.6 12.200c0-.7-.1-1.4-.2-2H12v3.800h5.900a5 5 0 0 1-2.2 3.300v2.700h3.600c2.1-1.9 3.3-4.8 3.3-7.800z"/><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.700l-3.6-2.700c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.500H2.100v2.800A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.8 14.200a6.6 6.6 0 0 1 0-4.300V7.100H2.100a11 11 0 0 0 0 9.900z"/><path fill="#EA4335" d="M12 5.400c1.6 0 3.1.6 4.2 1.700l3.2-3.200A11 11 0 0 0 2.1 7.100l3.7 2.800C6.7 7.3 9.1 5.4 12 5.400z"/></svg>';
+const b = document.querySelector('#b');
+const start = () => { b.innerHTML = `<button class="btn g">${G}Continue with Google</button><button class="btn" id="em">Use your email</button>`; document.querySelector('#em').onclick = () => email(false); };
+const email = (bad) => { b.innerHTML = `<form class="em" onsubmit="return false"><label>Email<input class="fld" type="email" autocomplete="email" value="${bad ? 'priya.nair@example.edu' : ''}" placeholder="you@university.edu"></label><label>Password<input class="fld ${bad ? 'x' : ''}" type="password" autocomplete="current-password" value="${bad ? 'aaaaaaaa' : ''}"></label>${bad ? `<div class="er" role="alert">${ic('err')}Wrong password. Try again, or reset it.</div>` : ''}<button class="btn go" style="height:44px">Sign in</button><div style="display:flex;justify-content:space-between"><button class="btn plain" type="button">Create an account</button><button class="btn plain" type="button">Reset password</button></div></form>`; };
+window.onState = (s) => (s === 'email' ? email(false) : s === 'wrong' ? email(true) : start());
+start(); const h = location.hash.match(/state=(\w+)/); if (h) window.onState(h[1]);
+</script>
+</body>
+</html>

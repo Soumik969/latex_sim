@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phone mockup</title>
+<link rel="stylesheet" href="../fonts/fonts.css">
+<link rel="stylesheet" href="ui.css">
+<style>
+body { background: var(--side); }
+.shelf { display: flex; gap: 34px; padding: 30px 34px 36px; width: max-content; }
+figure { margin: 0; width: 390px; } figcaption { margin-top: 26px; text-align: center; font-size: 21px; line-height: 28px; letter-spacing: -.012em; color: var(--ink2); text-wrap: balance; }
+.ph { width: 390px; height: 780px; border-radius: 52px; background: var(--page); position: relative; overflow: hidden; box-shadow: 0 0 0 1px var(--line2), 0 0 0 9px #0b0b0c, 0 0 0 10.5px #48484d, 0 26px 60px -12px rgba(0, 0, 0, .35); font-size: 16px; line-height: 21px; letter-spacing: -.011em; display: flex; flex-direction: column; }
+.stat { height: 50px; flex: none; display: flex; justify-content: space-between; align-items: center; padding: 8px 32px 0; font-weight: 600; font-size: 15px; }
+.stat svg { width: 60px; height: 13px; fill: currentColor; }
+.big { display: flex; align-items: center; gap: 10px; padding: 8px 20px 10px; }
+.big h2 { font: 700 31px/38px var(--font); letter-spacing: -.024em; display: flex; align-items: center; gap: 5px; }
+.big h2 .i { width: 20px; height: 20px; color: var(--ink2); stroke-width: 2.2; }
+.rnd { width: 44px; height: 44px; border-radius: 99px; display: grid; place-items: center; background: var(--f1); flex: none; }
+.rnd .i { width: 20px; height: 20px; stroke-width: 1.9; }
+.rnd.go { background: var(--blue); color: #fff; } .rnd.go .i { width: 17px; height: 17px; } .rnd.go .i:not(.f) { width: 21px; height: 21px; stroke-width: 2.2; }
+.ph .find { margin: 0 20px 8px; height: 40px; font-size: 16px; } .ph .find .i { width: 17px; height: 17px; }
+.li { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; column-gap: 14px; align-items: center; height: 70px; margin-left: 20px; padding-right: 20px; position: relative; }
+.li + .li::before { content: ""; position: absolute; left: 52px; right: 0; top: 0; height: 1px; background: var(--line); }
+.li img { max-width: 38px; max-height: 50px; border-radius: 3px; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .18), 0 1px 4px rgba(0, 0, 0, .12); justify-self: center; }
+.li b { font-weight: 500; } .li small { display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; color: var(--ink2); } .li .dot { width: 7px; height: 7px; }
+.nav1 { height: 52px; flex: none; display: grid; grid-template-columns: 96px 1fr 96px; align-items: center; padding: 0 8px; border-bottom: 1px solid var(--line); }
+.nav1 .r { display: flex; justify-content: flex-end; gap: 4px; align-items: center; }
+.nav1 .rnd { background: none; } .nav1 .go { width: 38px; height: 38px; margin: 3px; background: var(--blue); }
+.nav1 .m { text-align: center; } .nav1 .m b { font-weight: 600; } .nav1 .m small { display: block; font-size: 12px; line-height: 14px; color: var(--ink2); }
+.src { flex: 1; overflow: hidden; font: 14px/22px var(--mono); padding: 8px 0; letter-spacing: 0; font-variant-ligatures: none; }
+.src div { display: grid; grid-template-columns: 38px 1fr; padding-right: 14px; } .src i { font-style: normal; color: var(--ink3); font-size: 12px; text-align: right; padding-right: 11px; }
+.src .cur { background: var(--f1); } .c { color: var(--c-cmd); } .e { color: var(--c-env); } .m1 { color: var(--c-math); } .b { color: var(--c-br); }
+.me { display: inline-block; width: 2px; height: 18px; margin: 0 -1px; vertical-align: -4px; background: var(--blue); }
+.keys { flex: none; display: flex; gap: 6px; padding: 7px 8px; background: var(--desk); border-top: 1px solid var(--line); }
+.keys span { flex: 1; height: 42px; border-radius: 10px; background: var(--raised); display: grid; place-items: center; font: 500 17px/1 var(--mono); box-shadow: 0 1px 0 rgba(0, 0, 0, .18); } .keys .q { background: none; box-shadow: none; color: var(--ink2); } .keys .i { width: 20px; height: 20px; }
+.kbrd { flex: none; padding: 5px 4px 26px; background: var(--desk); display: grid; gap: 10px; }
+.kbrd div { display: flex; gap: 6px; justify-content: center; } .kbrd span { width: 33px; height: 42px; border-radius: 6px; background: var(--raised); display: grid; place-items: center; font: 400 22px/1 var(--font); box-shadow: 0 1px 0 rgba(0, 0, 0, .22); } .kbrd .w { width: 43px; background: var(--f3); font-size: 15px; } .kbrd .sp { width: 186px; font-size: 15px; } .kbrd .rt1 { width: 88px; background: var(--f3); font-size: 15px; }
+.pg { flex: 1; background: var(--desk); padding: 14px 10px; overflow: hidden; } .pg img { width: 100%; display: block; margin-bottom: 12px; box-shadow: var(--sh-paper); } [data-theme="dark"] .pg img { filter: brightness(.92); }
+.tabb { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; padding: 4px; border-radius: 99px; background: var(--glass); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); box-shadow: var(--sh-pop); }
+.tabb span { width: 92px; height: 50px; border-radius: 99px; display: grid; place-content: center; justify-items: center; gap: 2px; font-size: 11px; line-height: 13px; font-weight: 500; } .tabb .i { width: 21px; height: 21px; } .tabb .on { background: var(--f2); color: var(--on); }
+.page1 { position: absolute; right: 14px; top: 116px; padding: 4px 11px; border-radius: 99px; font-size: 13px; background: var(--glass); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); box-shadow: var(--sh-ctl); }
+.dim { position: absolute; inset: 0; background: rgba(0, 0, 0, .28); }
+.sheet1 { position: absolute; left: 0; right: 0; bottom: 0; height: 520px; border-radius: 30px 30px 0 0; background: var(--raised); padding: 8px 16px; box-shadow: var(--sh-sheet); }
+.grab { width: 38px; height: 5px; border-radius: 9px; background: var(--f3); margin: 0 auto 10px; }
+.sheet1 h3 { font: 600 17px/24px var(--font); letter-spacing: -.014em; display: flex; align-items: center; padding: 0 4px 8px; }
+.sheet1 h4 { font: 600 13px/18px var(--font); color: var(--ink2); padding: 16px 12px 6px; }
+.sheet1 .grp > * { min-height: 47px; } .sheet1 .grp .i { color: var(--ink2); width: 19px; height: 19px; } .sheet1 .on { color: var(--on); font-weight: 600; } .sheet1 .on .i { color: var(--on); }
+.home1 { position: absolute; left: 50%; bottom: 8px; width: 134px; height: 5px; margin-left: -67px; border-radius: 9px; background: var(--ink); z-index: 5; }
+</style>
+<script src="ui.js"></script>
+</head>
+<body class="ui">
+<div class="shelf" id="shelf"></div>
+<script>
+const stat = '<div class="stat"><span>9:41</span><svg viewBox="0 0 60 13"><path d="M0 9h3v4H0zM5 6.500h3V13H5zM10 3.500h3V13h-3zM15 0h3v13h-3z"/><path d="M24 4.800a9 9 0 0 1 12 0l-1.5 1.700a6.7 6.7 0 0 0-9 0zM27 8.200a4.6 4.6 0 0 1 6 0L30 11.500z"/><rect x="41" y="1" width="16" height="11" rx="3"/><rect x="58" y="4.5" width="2" height="4" rx="1"/></svg></div>';
+const li = [['Thermal drift in gated quantum dots', 't-drift', '14 min ago, Michael', '#0a84ff', 'MO', 335], ['Charge noise in silicon spin qubits', 't-thesis', '5 h ago', '#ff9500', '', 0], ['Response to reviewers', 't-reviewers', 'Yesterday, Lena', '#0a84ff', 'LB', 255], ['Group meeting, autumn term', 't-slides', '3 days ago, Lena', '', 'LB', 255], ['GaAs linear arrays: supplementary material', 't-gaas', '9 Dec', '#0a84ff', '', 0], ['Cryogenic readout for large dot arrays', 't-proposal', '4 Dec', '', '', 0], ['Quantum Mechanics II, problem set 4', 't-problems', '28 Nov', '#34a853', '', 0], ['Lab report: the Hall effect', 't-hall', '22 Nov, Kofi', '#34a853', 'KD', 20]];
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const hl = (l) => esc(l).replace(/(\\(?:begin|end))(\{)([^}]*)(\})|(\\[A-Za-z]+\*?|\\[^A-Za-z])|(\$[^$]*\$)|([{}\[\]])/g, (m, a, b, c, d, cmd, mt, br) => (a ? `<span class="c">${a}</span><span class="b">{</span><span class="e">${c}</span><span class="b">}</span>` : cmd ? `<span class="c">${cmd}</span>` : mt ? `<span class="m1">${mt}</span>` : `<span class="b">${br}</span>`)).replace('|', '<span class="me"></span>');
+const lines = [[26, '\\section{Model}'], [27, 'The detuning energy follows'], [28, '\\begin{equation}'], [29, '  \\varepsilon(T) = \\varepsilon_0 +| \\alpha k_{\\mathrm{B}} T'], [30, '    \\ln\\!\\left( \\frac{n_1}{n_2} \\right),'], [31, '  \\label{eq:drift}'], [32, '\\end{equation}'], [33, 'where $\\alpha$ is the lever arm and $n_i$ counts the']];
+const bar = (t, s) => `<div class="nav1"><span class="rnd">${ic('left')}</span><div class="m"><b>${t}</b><small>${s}</small></div><div class="r"><span class="rnd go">${ic('play')}</span><span class="rnd" style="width:38px">${ic('dots')}</span></div></div>`;
+const tabb = (on) => `<div class="tabb">${[['folder', 'Files'], ['doc', 'Source'], ['pdf', 'PDF']].map(([i, t]) => `<span class="${t === on ? 'on' : ''}">${ic(i)}${t}</span>`).join('')}</div>`;
+const row = (r) => `<div>${r.split('').map((c) => `<span>${c}</span>`).join('')}</div>`;
+const fr = (cap, html) => `<figure><div class="ph">${stat}${html}<div class="home1"></div></div><figcaption>${cap}</figcaption></figure>`;
+document.querySelector('#shelf').innerHTML =
+  fr('Your papers first. Tap the title to change the list.', `<div class="big"><h2 class="grow">All projects${ic('down')}</h2><span class="av" style="--h:45;width:34px;height:34px;font-size:12px">PN</span><span class="rnd go">${ic('plus')}</span></div><label class="find">${ic('search')}<input placeholder="Search projects"></label>${li.map(([n, p, w, c, a, h]) => `<div class="li"><img src="img/${p}.webp" alt=""><span><b class="cut" style="display:block">${n}</b><small>${c ? `<i class="dot" style="--c:${c}"></i>` : ''}${w}</small></span>${a ? `<span class="av" style="--h:${h}">${a}</span>` : ''}</div>`).join('')}`)
+  + fr('A row of LaTeX keys sits above the keyboard.', `${bar('main.tex', 'Saved')}<div class="src">${lines.map(([n, l]) => `<div class="${n === 29 ? 'cur' : ''}"><i>${n}</i><span style="white-space:pre-wrap">${hl(l)}</span></div>`).join('')}</div><div class="keys">${['\\', '{ }', '$', '^', '_', '&amp;'].map((k) => `<span>${k}</span>`).join('')}<span>${ic('sigma')}</span><span class="q">${ic('down')}</span></div><div class="kbrd">${row('qwertyuiop')}${row('asdfghjkl')}<div><span class="w">⇧</span>${'zxcvbnm'.split('').map((c) => `<span>${c}</span>`).join('')}<span class="w">⌫</span></div><div><span class="w" style="width:88px">123</span><span class="sp">space</span><span class="rt1">return</span></div></div>`)
+  + fr('The PDF fills the screen. One bar to move between views.', `${bar('Thermal drift…', 'Compiled in 2.5 s')}<div class="pg"><img src="img/drift-1.webp" alt="Compiled page"><img src="img/drift-2.webp" alt=""></div><span class="page1 num">1 of 2</span>${tabb('PDF')}`)
+  + fr('Files and outline slide up as a sheet you can drag away.', `${bar('main.tex', 'Saved')}<div class="src">${lines.slice(0, 6).map(([n, l]) => `<div><i>${n}</i><span style="white-space:pre-wrap">${hl(l.replace('|', ''))}</span></div>`).join('')}</div><div class="dim"></div><div class="sheet1"><div class="grab"></div><h3><span class="grow">Files</span><span class="rnd" style="width:36px;height:36px">${ic('plus')}</span></h3><div class="grp"><div>${ic('folder')}<span class="grow">figures</span>${ic('right')}</div><div>${ic('folder')}<span class="grow">sections</span>${ic('right')}</div><div class="on">${ic('doc')}<span class="grow">main.tex</span>${ic('check')}</div><div>${ic('book')}<span class="grow">references.bib</span></div></div><h4>Outline</h4><div class="grp">${['Introduction', 'Model', 'Results', 'Conclusion'].map((x, i) => `<div><span class="num" style="color:var(--ink2);width:19px;text-align:center">${i + 1}</span>${x}</div>`).join('')}</div></div>`);
+</script>
+</body>
+</html>

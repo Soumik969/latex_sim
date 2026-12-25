@@ -27,6 +27,9 @@ for (const f of ['index.html', 'style.css', 'dist/app.js', 'sw.js']) {
   if (a !== sha(readFileSync(R + f))) problems.push(`${f} online differs from the repo`);
 }
 
+// the new design (branch claude/redesign) may only be at next/ until the owner says switch, see night/redesign/SWITCH.md
+if (/name="tt-design"/.test(readFileSync(R + 'index.html', 'utf8')) && !/^Switched: yes/m.test(readFileSync(R + 'night/QUEUE.md', 'utf8'))) problems.push('the new design is at today\'s address, but the owner has not said switch: revert this push at once');
+
 // 3. the page loads in a real browser without errors (signed out: the sign-in page must show)
 const b = await launch();
 const p = await (await b.newContext()).newPage();

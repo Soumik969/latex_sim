@@ -1,0 +1,171 @@
+/* TeXTogether redesign: one set of tokens and controls for every screen.
+   Values marked (A) were measured on apple.com or music.apple.com on 25 Dec 2026. */
+:root {
+  color-scheme: light;
+  /* Two typefaces: the system font (Inter where there is none), and a code font.
+     The book face is only for the wordmark; the paper brings its own. */
+  --font: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  --book: "Libertinus Serif", "Iowan Old Style", Georgia, serif;
+
+  /* surfaces */
+  --page: #ffffff;          /* what you read and write on */
+  --side: #f5f5f7;          /* sidebars (A) */
+  --desk: #e8e8ed;          /* the desk the PDF lies on (A) */
+  --raised: #ffffff;        /* menus, sheets, popovers */
+  --group: #f5f5f7;         /* grouped rows inside a sheet */
+  --glass: rgba(255, 255, 255, .74);
+  --veil-page: rgba(255, 255, 255, .8); /* bars that content scrolls under */
+
+  /* ink */
+  --ink: #1d1d1f;           /* (A) */
+  --ink2: #6e6e73;          /* (A) 5.1:1 on white */
+  --ink3: #86868b;          /* (A) line numbers and other text nobody has to read */
+  --line: rgba(0, 0, 0, .1);
+  --line2: rgba(0, 0, 0, .17);
+  --f1: rgba(0, 0, 0, .045); /* hover */
+  --f2: rgba(0, 0, 0, .08);  /* chosen, pressed */
+  --f3: rgba(0, 0, 0, .13);
+
+  /* one blue: the thing to press, and what is selected */
+  --blue: #0071e3;          /* (A) */
+  --blue-press: #005bb8;
+  --link: #0066cc;          /* (A) */
+  --on: #005bb8;            /* the same blue, darker, for words on a grey pill */
+  --tint: rgba(0, 113, 227, .11);
+  --ring: rgba(0, 113, 227, .55);
+  /* state only, never decoration */
+  --green: #1d7d3b; --amber: #9a5b00; --red: #d70015;
+  --green-t: rgba(40, 167, 80, .14); --amber-t: rgba(255, 179, 0, .2); --red-t: rgba(215, 0, 21, .09);
+
+  /* code */
+  --c-cmd: #2456b8; --c-env: #0f766e; --c-math: #8a3ea8; --c-br: #66666c; --c-com: #6c6c72;
+
+  /* corners: an inner corner is the outer one minus the gap between them */
+  --r-s: 7px; --r-m: 12px; --r-l: 18px;
+  /* depth */
+  --sh-ctl: 0 0 0 .5px var(--line2), 0 1px 2px rgba(0, 0, 0, .05);
+  --sh-paper: 0 0 0 .5px rgba(0, 0, 0, .1), 0 1px 3px rgba(0, 0, 0, .08), 0 10px 30px -8px rgba(0, 0, 0, .16);
+  --sh-pop: 0 0 0 .5px rgba(0, 0, 0, .14), 0 12px 40px rgba(0, 0, 0, .18);
+  --sh-sheet: 0 0 0 .5px rgba(0, 0, 0, .14), 0 30px 90px rgba(0, 0, 0, .3);
+
+  /* time: steps of 80 ms, and Apple's most used curve (A) */
+  --t1: 80ms; --t2: 160ms; --t3: 240ms; --t4: 320ms;
+  --ease: cubic-bezier(.4, 0, .6, 1);
+  --ease-out: cubic-bezier(.25, .1, .3, 1);
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #1c1c1e; --side: #262628; --desk: #121213; --raised: #2c2c2e; --group: #38383a;
+  --glass: rgba(50, 50, 52, .72); --veil-page: rgba(28, 28, 30, .8);
+  --ink: #f5f5f7; --ink2: #a1a1a6; --ink3: #7c7c82;
+  --line: rgba(255, 255, 255, .11); --line2: rgba(255, 255, 255, .19);
+  --f1: rgba(255, 255, 255, .06); --f2: rgba(255, 255, 255, .11); --f3: rgba(255, 255, 255, .17);
+  --blue: #0071e3; --blue-press: #005bb8; --on: #9bcbff; --link: #4ba3ff; --tint: rgba(41, 151, 255, .2); --ring: rgba(75, 163, 255, .7);
+  --green: #4cc46c; --amber: #ffb84d; --red: #ff6961;
+  --green-t: rgba(76, 196, 108, .18); --amber-t: rgba(255, 184, 77, .22); --red-t: rgba(255, 105, 97, .16);
+  --c-cmd: #82b4ff; --c-env: #6fd3c4; --c-math: #d9a3f2; --c-br: #9c9ca2; --c-com: #96969c;
+  --sh-ctl: 0 0 0 .5px var(--line2), 0 1px 2px rgba(0, 0, 0, .3);
+  --sh-paper: 0 0 0 .5px rgba(0, 0, 0, .5), 0 12px 34px -8px rgba(0, 0, 0, .7);
+  --sh-pop: 0 0 0 .5px rgba(255, 255, 255, .16), 0 14px 44px rgba(0, 0, 0, .55);
+  --sh-sheet: 0 0 0 .5px rgba(255, 255, 255, .16), 0 30px 90px rgba(0, 0, 0, .7);
+}
+
+/* scroll bars: thin, and only visible in the pane you point at */
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+:hover { scrollbar-color: var(--line2) transparent; }
+html, body { margin: 0; }
+.ui { font: 400 13px/18px var(--font); letter-spacing: -.003em; color: var(--ink); -webkit-font-smoothing: antialiased; font-optical-sizing: auto; }
+:where(.ui) button, :where(.ui) input { font: inherit; letter-spacing: inherit; color: inherit; }
+:where(.ui) button { border: 0; background: none; padding: 0; cursor: default; }
+.ui h1, .ui h2, .ui h3, .ui h4, .ui p, .ui ul { margin: 0; padding: 0; }
+.ui ul { list-style: none; }
+.ui :focus { outline: 0; }
+.ui :focus-visible { outline: 3px solid var(--ring); outline-offset: 1px; }
+.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.i.f { fill: currentColor; stroke: none; }
+.num { font-variant-numeric: tabular-nums; }
+.grow { flex: 1; min-width: 0; }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hide { display: none !important; }
+
+/* controls */
+.btn { border: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 99px; background: var(--f2); font-weight: 500; white-space: nowrap; transition: background-color var(--t1) var(--ease), transform var(--t1) var(--ease); }
+.btn:hover { background: var(--f3); }
+.btn:active { transform: scale(.97); }
+.btn.go { background: var(--blue); color: #fff; }
+.btn.go:hover { background: color-mix(in srgb, var(--blue) 90%, #fff); }
+.btn.go:active { background: var(--blue-press); }
+.btn.plain { background: none; color: var(--link); padding: 0 8px; }
+.btn.bad { color: var(--red); }
+.btn .i { margin-left: -3px; }
+.ib { width: 32px; height: 32px; display: inline-grid; place-items: center; border-radius: 99px; color: var(--ink); position: relative; transition: background-color var(--t1) var(--ease), transform var(--t1) var(--ease); }
+.ib:hover { background: var(--f1); }
+.ib:active { background: var(--f2); transform: scale(.94); }
+.ib.on { background: var(--f2); }
+.ib .i { width: 17px; height: 17px; }
+/* a group of tools shares one capsule, as in Finder */
+.caps { display: inline-flex; align-items: center; height: 34px; padding: 1px; border-radius: 99px; background: var(--raised); box-shadow: var(--sh-ctl); }
+.caps hr { width: 1px; height: 16px; margin: 0 1px; border: 0; background: var(--line); }
+/* one of several */
+.seg { display: inline-flex; padding: 2px; border-radius: 99px; background: var(--f1); }
+.seg button { height: 28px; padding: 0 12px; border-radius: 99px; color: var(--ink); font-weight: 500; display: inline-flex; align-items: center; gap: 6px; }
+.seg button.on { background: var(--raised); color: var(--ink); box-shadow: var(--sh-ctl); }
+[data-theme="dark"] .seg button.on { background: var(--f3); }
+.seg.ic button { width: 34px; padding: 0; justify-content: center; }
+.sw { width: 36px; height: 22px; border-radius: 99px; background: var(--f3); position: relative; flex: none; transition: background-color var(--t2) var(--ease); }
+.sw::after { content: ""; position: absolute; inset: 2px auto 2px 2px; width: 18px; border-radius: 99px; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: transform var(--t2) var(--ease); }
+.sw.on { background: var(--blue); }
+.sw.on::after { transform: translateX(14px); }
+.find { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px; border-radius: 99px; background: var(--f1); color: var(--ink2); }
+.find input { border: 0; background: none; outline: 0; width: 100%; color: var(--ink); }
+.find input::placeholder { color: var(--ink2); }
+.find:focus-within { box-shadow: 0 0 0 3px var(--ring); background: var(--page); }
+.fld { width: 100%; height: 36px; padding: 0 12px; border: 0; border-radius: 9px; background: var(--page); box-shadow: inset 0 0 0 1px var(--line2); color: var(--ink); }
+.fld:focus { box-shadow: inset 0 0 0 1px var(--blue), 0 0 0 3px var(--ring); }
+.kbd { font-size: 12px; color: var(--ink2); margin-left: auto; padding-left: 22px; }
+.pick { display: inline-flex; align-items: center; gap: 4px; color: var(--ink2); white-space: nowrap; flex: none; }
+.pick .i { width: 13px; height: 13px; }
+
+.av { width: 26px; height: 26px; border-radius: 99px; display: inline-grid; place-items: center; font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .01em; background: hsl(var(--h) 52% 87%); color: hsl(var(--h) 48% 27%); flex: none; }
+[data-theme="dark"] .av { background: hsl(var(--h) 26% 32%); color: hsl(var(--h) 62% 88%); }
+.avs { display: inline-flex; }
+.avs .av { box-shadow: 0 0 0 1.5px var(--ringbg, var(--page)); }
+.avs .av + .av { margin-left: -2px; }
+.dot { width: 9px; height: 9px; border-radius: 9px; background: var(--c); flex: none; }
+
+/* menus and popovers: open from the control that owns them */
+.menu { position: absolute; z-index: 40; min-width: 210px; padding: 5px; border-radius: var(--r-m); background: var(--glass); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); box-shadow: var(--sh-pop); transform-origin: var(--from, top right); animation: open var(--t2) var(--ease-out); }
+.menu:not(.pop) button { display: flex; width: 100%; align-items: center; gap: 9px; height: 28px; padding: 0 9px; border-radius: var(--r-s); text-align: left; }
+.menu:not(.pop) button:hover, .menu:not(.pop) button:focus-visible { background: var(--blue); color: #fff; outline: 0; }
+.menu:not(.pop) button:hover .kbd, .menu:not(.pop) button:hover .i { color: #fff; }
+.menu:not(.pop) .i { width: 15px; height: 15px; color: var(--ink2); }
+.menu hr { border: 0; height: 1px; background: var(--line); margin: 5px 9px; }
+.menu .bad { color: var(--red); }
+.menu .bad .i { color: inherit; }
+@keyframes open { from { opacity: 0; transform: scale(.96); } }
+.veil { position: absolute; inset: 0; z-index: 50; background: rgba(0, 0, 0, .22); display: grid; place-items: center; animation: fade var(--t3) var(--ease); }
+[data-theme="dark"] .veil { background: rgba(0, 0, 0, .5); }
+.sheet { background: var(--raised); border-radius: var(--r-l); box-shadow: var(--sh-sheet); animation: rise var(--t4) var(--ease-out); }
+@keyframes fade { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.985); } }
+
+/* grouped rows, as in System Settings */
+.grp { background: var(--group); border-radius: var(--r-m); padding: 0 12px; }
+.grp > * { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 6px 0; }
+.grp > * + * { border-top: 1px solid var(--line); }
+.grp small { display: block; font-size: 12px; line-height: 16px; color: var(--ink2); }
+
+.mark { display: inline-flex; align-items: center; gap: 8px; }
+.mark svg { width: 24px; height: 24px; }
+.mark .a { fill: var(--ink); } .mark .b { fill: var(--blue); }
+.word { font: 600 19px/1 var(--book); letter-spacing: -.005em; white-space: nowrap; }
+.word i { font-style: normal; display: inline-block; transform: translateY(.2em); margin: 0 -.09em 0 -.13em; }
+
+/* people who ask their computer for more contrast get it, as on Apple's own sites */
+@media (prefers-contrast: more) {
+  :root { --ink2: #424245; --ink3: #6e6e73; --line: rgba(0, 0, 0, .3); --line2: rgba(0, 0, 0, .5); --blue: #0055b3; --link: #004a99; }
+  [data-theme="dark"] { --ink2: #d2d2d7; --ink3: #a1a1a6; --line: rgba(255, 255, 255, .34); --line2: rgba(255, 255, 255, .5); --link: #9bcbff; }
+}
+@media (prefers-reduced-motion: reduce) { .ui *, .ui *::before, .ui *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; } }
+@media (prefers-reduced-transparency: reduce) { :root, [data-theme] { --glass: var(--raised); } }

@@ -3,7 +3,8 @@ import { launch } from './browser.mjs';
 import http from 'http';import fs from 'fs';import {execSync} from 'child_process';import { chromium } from 'playwright-core';
 const R=import.meta.dirname.replace(/\\/g,'/').replace(/\/night\/tests$/,'');
 const {createRequire}=await import('module');const {build}=createRequire(R+'/package.json')('esbuild');const S=import.meta.dirname.replace(/\\/g,'/');
-const old=f=>execSync(`git -C ${R} show eb8e457:${f}`,{maxBuffer:1e8});const cur=f=>fs.readFileSync(R+'/'+f);
+const OLD=process.argv[2]||'eb8e457'; // the version the visitor still has; another commit can be given
+const old=f=>execSync(`git -C ${R} show ${OLD}:${f}`,{maxBuffer:1e8});const cur=f=>fs.readFileSync(R+'/'+f);
 async function site(get,stamp){fs.writeFileSync(S+'/tmp-app.js',get('src/app.js'));const r=await build({entryPoints:['app.js'],bundle:true,format:'esm',write:false,outfile:'x.js',absWorkingDir:R,nodePaths:[R+'/node_modules'],loader:{'.tex':'text'},logLevel:'error',plugins:[{name:'s',setup(b){b.onResolve({filter:/^app\.js$/},()=>({path:R+'/src/app.js'}));b.onResolve({filter:/^firebase\//},()=>({path:S+'/stub.mjs'}));const src=get('src/app.js').toString();b.onLoad({filter:/src[\\/]app\.js$/},()=>({contents:src,loader:'js'}))}}]});
  let h=get('index.html').toString();if(!stamp)h=h.replace(/\?v=\w+/g,'');return{'/':h,'/style.css':get('style.css'),'/dist/app.js':Buffer.from(r.outputFiles[0].contents),'/firebase-config.js':cur('firebase-config.js'),'/favicon.svg':cur('favicon.svg')}}
 const A=await site(old,false);const T={'/':'text/html','/style.css':'text/css'};let now;

@@ -21,6 +21,8 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+  // next/ is the preview of the new design. Leave it alone, or it would replace the saved copy of this site.
+  if (url.pathname.startsWith(new URL('next/', self.registration.scope).pathname)) return;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     try {
