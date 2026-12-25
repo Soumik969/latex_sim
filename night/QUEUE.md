@@ -18,7 +18,7 @@ Redesign: go
 
 | # | Status | Piece | Size | What the owner will see |
 |---|--------|-------|------|-------------------------|
-| R0 | building 2026-12-25 | Safety net | S | Nothing new. The preview address, photos of all 58 screens, one command for all tests. |
+| R0 | preview 2026-12-25 7100113 | Safety net | S | Nothing new. The preview address, photos of all 58 screens, one command for all tests. |
 | R1 | ready | One look (`night/redesign/pieces/1.md`) | M | New colours, type, spacing and corners on both pages. Buttons answer a press. Dark mode follows the computer. |
 | R2 | ready | No more browser boxes (`pieces/2.md`) | M | Names typed in place, Undo instead of questions, our own menus and hints. |
 | R3 | ready | Projects and New project (`pieces/3.md`) | L | Sidebar, list with first pages, templates inside New project. |
