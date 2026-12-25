@@ -39,6 +39,7 @@ import { checkGrammar } from './grammar.js';
 import { setDiagnostics, openLintPanel } from '@codemirror/lint';
 import { foldAll, unfoldAll } from '@codemirror/language';
 import { latexFolding } from './folding.js';
+import { store, PREVIEW, HOME } from './store.js';
 
 const $ = (s) => document.querySelector(s);
 const ic = (n, cls = '') => `<svg class="i${cls ? ` ${cls}` : ''}"><use href="#i-${n}"/></svg>`;
@@ -107,9 +108,9 @@ const safeName = (s) => s.replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || '
 // ---------- Settings (per browser) ----------
 const settings = Object.assign(
   { theme: 'light', fontSize: 14, font: '', customFont: '', spell: true, keys: 'default', auto: false, mathPreview: true },
-  JSON.parse(localStorage.getItem('tt-settings') || '{}'),
+  JSON.parse(store.getItem('tt-settings') || '{}'),
 );
-const saveSettings = () => localStorage.setItem('tt-settings', JSON.stringify(settings));
+const saveSettings = () => store.setItem('tt-settings', JSON.stringify(settings));
 document.body.classList.toggle('dark', settings.theme === 'dark');
 
 // ---------- Editor font ----------
@@ -275,7 +276,7 @@ function route() {
   if (!user) {
     closeProject();
     stopDash();
-    if (location.hash.startsWith('#/p/')) localStorage.setItem('afterLogin', location.hash);
+    if (location.hash.startsWith('#/p/')) store.setItem('afterLogin', location.hash);
     show('login');
     return;
   }
@@ -286,9 +287,9 @@ function route() {
     show('verify');
     return;
   }
-  const after = localStorage.getItem('afterLogin');
+  const after = store.getItem('afterLogin');
   if (after) {
-    localStorage.removeItem('afterLogin');
+    store.removeItem('afterLogin');
     if (location.hash !== after) { location.hash = after; return; }
   }
   const m = location.hash.match(/^#\/p\/([\w-]+)/);
@@ -297,8 +298,8 @@ function route() {
 }
 
 // ---------- Install as an app ----------
-// The service worker (sw.js) makes the site installable and lets it open without a connection.
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
+// The service worker (sw.js) makes the site installable and lets it open without a connection. The preview has none.
+if (!PREVIEW && 'serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
 }
 let installEvent = null;
@@ -353,7 +354,7 @@ const nick = (email) => (email || '').split('@')[0];
 const isMine = (p) => p.owner === user.uid;
 // projects from before "last modified" was recorded fall back to the day they were created
 const modifiedMs = (p) => tsMs(p.updated === undefined ? p.created : p.updated);
-$('#dash-sort').value = localStorage.getItem('tt-sort') || 'when';
+$('#dash-sort').value = store.getItem('tt-sort') || 'when';
 if (!$('#dash-sort').value) $('#dash-sort').value = 'when';
 function renderDash() {
   const q = $('#dash-search').value.trim().toLowerCase();
@@ -444,7 +445,7 @@ $('#tag-bar').onclick = (ev) => {
   tagFilter = b.dataset.tag && b.dataset.tag !== tagFilter ? b.dataset.tag : null;
   renderDash();
 };
-$('#dash-sort').onchange = (e) => { localStorage.setItem('tt-sort', e.target.value); renderDash(); };
+$('#dash-sort').onchange = (e) => { store.setItem('tt-sort', e.target.value); renderDash(); };
 
 // ---------- Small pop-up menus ----------
 let menuFrom = null; // the button whose menu is open
@@ -491,6 +492,8 @@ $('#view-dash').addEventListener('scroll', placeMenu, { passive: true });
 window.addEventListener('resize', () => closeMenu());
 window.addEventListener('hashchange', () => closeMenu());
 $('#btn-me').onclick = (e) => openMenu($('#me-menu'), e.currentTarget);
+$('#btn-today').classList.toggle('hidden', !PREVIEW);
+$('#btn-today').onclick = () => { location.href = HOME; };
 $('#me-menu').addEventListener('click', (e) => { if (e.target.closest('button')) closeMenu(); });
 
 // ---------- Tag dialog (assign tags to one project, create / rename / delete tags) ----------
@@ -1075,8 +1078,8 @@ function openProject(pid) {
   });
   const { color, light } = colorFor(user.uid);
   p.me = { name: displayName(user), color, colorLight: light };
-  p.openFolders = new Set(JSON.parse(localStorage.getItem(`tt-open-${pid}`) || '[]'));
-  p.tabs = JSON.parse(localStorage.getItem(`tt-tabs-${pid}`) || '[]');
+  p.openFolders = new Set(JSON.parse(store.getItem(`tt-open-${pid}`) || '[]'));
+  p.tabs = JSON.parse(store.getItem(`tt-tabs-${pid}`) || '[]');
 
   const denied = () => {
     if (P !== p) return;
@@ -1149,7 +1152,7 @@ function startProjectListeners(p) {
     watchFigures();
     if (!p.active || !p.files.has(p.active)) {
       const docs = [...p.files.values()].filter((F) => !F.folder);
-      const last = p.files.get(localStorage.getItem(`tt-active-${pid}`));
+      const last = p.files.get(store.getItem(`tt-active-${pid}`));
       const main = (last && !last.folder ? last : null) || p.files.get(p.meta?.mainFile) || docs.find((F) => F.name === 'main.tex') || docs[0];
       if (main) selectFile(main.fid);
     }
@@ -1199,7 +1202,7 @@ function startProjectListeners(p) {
   }, () => {}));
 
   // chat
-  p.chatSeen = Number(localStorage.getItem(`tt-chat-${pid}`) || 0);
+  p.chatSeen = Number(store.getItem(`tt-chat-${pid}`) || 0);
   p.unsubs.push(onSnapshot(query(messagesCol(pid), orderBy('ts'), limitToLast(300)), (snap) => {
     p.messages = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     if (p.panel === 'chat') { markChatSeen(); renderPanel(); }
@@ -1806,8 +1809,8 @@ window.addEventListener('offline', renderSave);
 
 // ---------- Editor tabs ----------
 function saveTabs() {
-  localStorage.setItem(`tt-tabs-${P.pid}`, JSON.stringify(P.tabs));
-  if (P.active) localStorage.setItem(`tt-active-${P.pid}`, P.active);
+  store.setItem(`tt-tabs-${P.pid}`, JSON.stringify(P.tabs));
+  if (P.active) store.setItem(`tt-active-${P.pid}`, P.active);
 }
 function closeTab(fid) {
   P.tabs = P.tabs.filter((t) => P.files.has(t) && !P.files.get(t).folder);
@@ -1871,7 +1874,7 @@ function renderFiles() {
   walk(buildTree(), 0);
   $('#file-list').innerHTML = html.join('');
 }
-const saveOpenFolders = () => localStorage.setItem(`tt-open-${P.pid}`, JSON.stringify([...P.openFolders]));
+const saveOpenFolders = () => store.setItem(`tt-open-${P.pid}`, JSON.stringify([...P.openFolders]));
 const filesIn = (folder) => [...P.files.values()].filter((F) => F.name === folder || F.name.startsWith(`${folder}/`));
 const nameTaken = (n) => [...P.files.values()].some((G) => G.name === n);
 
@@ -2126,7 +2129,7 @@ $('#btn-backup-all').onclick = (e) => {
 };
 
 // ---------- GitHub sync ----------
-const ghToken = () => localStorage.getItem('tt-gh-token') || '';
+const ghToken = () => store.getItem('tt-gh-token') || '';
 function ghSettings() {
   const g = P.meta.github || {};
   return { repo: g.repo || '', branch: g.branch || 'main' };
@@ -2136,7 +2139,7 @@ async function saveGhSettings() {
   if ($('#gh-repo').value.trim() && !repo) return toast('Repository should look like owner/name or https://github.com/owner/name');
   const branch = $('#gh-branch').value.trim() || 'main';
   const tok = $('#gh-token').value.trim();
-  if (tok) localStorage.setItem('tt-gh-token', tok);
+  if (tok) store.setItem('tt-gh-token', tok);
   if (!P.readOnly && (repo !== ghSettings().repo || branch !== ghSettings().branch)) await updateDoc(projDoc(P.pid), { github: { repo: repo || '', branch } }).catch((e) => toast(niceError(e)));
   return { repo, branch, token: tok || ghToken() };
 }
@@ -2267,7 +2270,7 @@ async function compile(mode = 'view') { // 'view' | 'download' | 'log'
     const fd = new FormData();
     for (const x of built.parts) { fd.append('filecontents[]', x.content); fd.append('filename[]', x.name); }
     fd.append('engine', P.meta?.engine || 'pdflatex');
-    if (localStorage.getItem('tt-compile-mode') !== 'form') {
+    if (store.getItem('tt-compile-mode') !== 'form') {
       fd.append('return', mode === 'log' ? 'log' : 'pdf');
       try {
         const res = await fetch(LATEXCGI, { method: 'POST', body: fd });
@@ -2286,7 +2289,7 @@ async function compile(mode = 'view') { // 'view' | 'download' | 'log'
       } catch (e) {
         // The compiler did not allow reading the response from this website (CORS): use a form instead.
         console.warn('fetch compile failed, using form mode', e);
-        localStorage.setItem('tt-compile-mode', 'form');
+        store.setItem('tt-compile-mode', 'form');
         fd.set('return', 'pdfjs');
       }
     }
@@ -2306,9 +2309,9 @@ async function compile(mode = 'view') { // 'view' | 'download' | 'log'
 }
 
 // ---------- Own compile server (see server/) ----------
-const compilerUrl = () => (localStorage.getItem('tt-compiler') ?? window.COMPILER_URL ?? '').trim().replace(/\/+$/, '');
+const compilerUrl = () => (store.getItem('tt-compiler') ?? window.COMPILER_URL ?? '').trim().replace(/\/+$/, '');
 // "Compile on this computer": the same compile server, run on your own computer (server/start-local); only compiling goes there
-const localUrl = () => (localStorage.getItem('tt-local-url') || 'http://127.0.0.1:4790').trim().replace(/\/+$/, '');
+const localUrl = () => (store.getItem('tt-local-url') || 'http://127.0.0.1:4790').trim().replace(/\/+$/, '');
 const useLocal = () => !!settings.localCompile;
 const LOCAL_DOWN = 'The compiler on this computer is not running. Start it (Settings, Compile on this computer, How to set it up), or turn that option off.';
 // fetch, or XMLHttpRequest when the caller wants to know when the upload has finished (fetch can't tell)
@@ -2722,14 +2725,14 @@ $('#outline-list').onclick = (e) => {
 };
 $('#outline-head').onclick = () => {
   const open = !document.querySelector('.outline').classList.toggle('closed');
-  localStorage.setItem('tt-outline', open ? '1' : '0');
+  store.setItem('tt-outline', open ? '1' : '0');
 };
-if (localStorage.getItem('tt-outline') === '0') document.querySelector('.outline')?.classList.add('closed');
+if (store.getItem('tt-outline') === '0') document.querySelector('.outline')?.classList.add('closed');
 
 // ---------- Layout like VS Code: resizable panes, hide the file tree or the PDF ----------
 const LAYOUT0 = { filesW: 220, sideW: 320, pdfW: 0, outlineH: 0, noFiles: false, noPdf: false, filesClosed: false };
 let layout = { ...LAYOUT0 };
-try { Object.assign(layout, JSON.parse(localStorage.getItem('tt-layout') || '{}')); } catch {}
+try { Object.assign(layout, JSON.parse(store.getItem('tt-layout') || '{}')); } catch {}
 const ws = $('.workspace');
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 function applyLayout() {
@@ -2745,7 +2748,7 @@ function applyLayout() {
   $('#btn-toggle-pdf').classList.toggle('on', !layout.noPdf);
 }
 function saveLayout() {
-  localStorage.setItem('tt-layout', JSON.stringify(layout));
+  store.setItem('tt-layout', JSON.stringify(layout));
   applyLayout();
 }
 applyLayout();
@@ -3112,10 +3115,10 @@ $('#fig-file').addEventListener('change', async (e) => {
 // ---------- From my figures: plots kept by figkeep on this computer ----------
 // Asked only after the user has used the button once in this browser, so nobody else gets a question from the browser.
 const mine = { list: null, timer: null, urls: new Map(), sent: '' };
-const usesGallery = () => localStorage.getItem('tt-figures') === '1';
+const usesGallery = () => store.getItem('tt-figures') === '1';
 async function askGallery() {
   mine.list = await myFigures();
-  if (mine.list) localStorage.setItem('tt-figures', '1');
+  if (mine.list) store.setItem('tt-figures', '1');
   return mine.list;
 }
 async function openMine() {
@@ -3341,7 +3344,7 @@ function closePanel() {
 }
 function markChatSeen() {
   P.chatSeen = Date.now();
-  localStorage.setItem(`tt-chat-${P.pid}`, String(P.chatSeen));
+  store.setItem(`tt-chat-${P.pid}`, String(P.chatSeen));
   setBadge('chat', 0);
 }
 
@@ -4000,7 +4003,7 @@ function renderSettings(body) {
   };
   $('#set-server').onchange = (e) => {
     const v = e.target.value.trim();
-    if (v === (window.COMPILER_URL || '')) localStorage.removeItem('tt-compiler'); else localStorage.setItem('tt-compiler', v);
+    if (v === (window.COMPILER_URL || '')) store.removeItem('tt-compiler'); else store.setItem('tt-compiler', v);
     P.lastBuild = null;
     updateStatus();
     checkServer();
@@ -4034,7 +4037,7 @@ function renderSettings(body) {
   $('#gh-push').onclick = ghPush;
   $('#gh-pull').onclick = ghPull;
   $('#gh-repo').onchange = $('#gh-branch').onchange = saveGhSettings;
-  $('#set-reset-compiler').onclick = () => { localStorage.removeItem('tt-compile-mode'); P.compileMode = null; updateStatus(); toast('Compiler mode reset. Compile again.'); };
+  $('#set-reset-compiler').onclick = () => { store.removeItem('tt-compile-mode'); P.compileMode = null; updateStatus(); toast('Compiler mode reset. Compile again.'); };
 }
 $('#btn-menu').onclick = () => (P?.panel === 'settings' ? closePanel() : openPanel('settings'));
 
@@ -4060,16 +4063,16 @@ $('#wc-close').onclick = () => $('#wc-dlg').close();
 async function grammarCheck() {
   const F = P.files.get(P.active);
   if (!P.view || !F?.ytext || !/\.(tex|txt|md)$/i.test(F.name)) return toast('Open a .tex file first.');
-  if (localStorage.getItem('tt-lt-ok') !== '1') {
+  if (store.getItem('tt-lt-ok') !== '1') {
     if (!confirm('The grammar check sends the text of this file to LanguageTool (languagetool.org), a free grammar service, and does not keep it.\n\nContinue?')) return;
-    localStorage.setItem('tt-lt-ok', '1');
+    store.setItem('tt-lt-ok', '1');
   }
   const view = P.view;
   const text = view.state.doc.toString();
-  const lang = localStorage.getItem('tt-lt-lang') || 'auto';
+  const lang = store.getItem('tt-lt-lang') || 'auto';
   try {
     toast('Checking grammar…', 60000);
-    const issues = await checkGrammar(text, { language: lang, url: localStorage.getItem('tt-lt-url') || undefined, onProgress: (i, n) => n > 1 && toast(`Checking grammar… part ${i} of ${n}`, 60000) });
+    const issues = await checkGrammar(text, { language: lang, url: store.getItem('tt-lt-url') || undefined, onProgress: (i, n) => n > 1 && toast(`Checking grammar… part ${i} of ${n}`, 60000) });
     if (P?.view !== view) return;
     // the text may have changed while checking: keep only issues whose text is unchanged
     const cur = view.state.doc;
@@ -4154,7 +4157,7 @@ $('#btn-add-members').onclick = async () => {
     btn.disabled = false;
     return toast(`Could not add: ${niceError(e)}`);
   }
-  const link = `${location.origin}${location.pathname}#/p/${P.pid}`;
+  const link = `${HOME}#/p/${P.pid}`;
   const subject = `Invitation to collaborate on "${P.meta?.name}"`;
   const body = `Hi!\n\n${displayName(user)} invited you to ${{ edit: 'edit', comment: 'comment on', view: 'view' }[role]} the LaTeX project "${P.meta?.name}" on TeXTogether.\n\nOpen it here:\n${link}\n\nSign in with Google, or create an account with the email address this invitation was sent to.\n`;
   $('#invite-gmail').href = `https://mail.google.com/mail/?view=cm&fs=1&bcc=${enc(emails.join(','))}&su=${enc(subject)}&body=${enc(body)}`;

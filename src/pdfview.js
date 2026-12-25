@@ -1,4 +1,6 @@
 // Small PDF viewer built on pdf.js: lazy page rendering, zoom, and keeps the scroll position between compiles.
+import { store } from './store.js';
+
 let pdfjs = null;
 async function lib() {
   if (!pdfjs) {
@@ -11,7 +13,7 @@ async function lib() {
 export class PdfView {
   constructor(container, onPage) {
     this.el = container;
-    this.zoom = Number(localStorage.getItem('tt-zoom') || 1);
+    this.zoom = Number(store.getItem('tt-zoom') || 1);
     this.doc = null;
     this.onPage = onPage;
     this.observer = new IntersectionObserver((entries) => {
@@ -169,7 +171,7 @@ export class PdfView {
 
   setZoom(z) {
     this.zoom = Math.min(4, Math.max(0.3, z));
-    localStorage.setItem('tt-zoom', String(this.zoom));
+    store.setItem('tt-zoom', String(this.zoom));
     if (this.doc) this.layout();
   }
 
