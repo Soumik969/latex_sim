@@ -1,5 +1,4 @@
 import { launch } from './browser.mjs';
-import { chromium } from 'playwright-core';
 let bad = 0;
 const ok = (n, v, x = '') => { if (!v) bad++; console.log((v ? 'ok   ' : 'FAIL ') + n, x); };
 const b = await launch();

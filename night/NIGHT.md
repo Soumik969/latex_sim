@@ -103,10 +103,11 @@ Then, per item, in plain words: what was built, how to try it on the live site (
 version), and anything uncertain. Short. Last line `RUN FINISHED` once the run is done (missing = cut off or still busy).
 
 ## Design rules and lessons (keep these)
-(For redesign items the look comes from `night/redesign/README.md`. The technical lessons here still count.)
-- Look: black on white with one blue (#1b4bc2), no gradients, no boxes inside boxes, no emoji anywhere: use the line icons
-  (`<symbol id="i-…">` in index.html; add new ones in the same Lucide style). Titles in Libertinus Serif, editor UI in
-  Source Sans 3; the projects page copies app.inscrive.io's layout in Inter with dark greys.
+(The look comes from `night/redesign/README.md`: colours, sizes and parts. `values.mjs`, `contrast.mjs` and the mockups there show when something leaves the family.)
+- Look: like Apple's own apps. White or near-black, soft greys, one blue (#0071e3), Inter for the page, JetBrains Mono for the source. No gradients,
+  no boxes inside boxes, no emoji anywhere: use the line icons (`<symbol id="i-…">` in index.html; add new ones in the same Lucide style).
+- Things happen at once with Undo; only what cannot be undone asks first, in our own sheet (`ask` in src/ui.js), never in a box of the browser.
+  Names are typed where they stand (`nameInPlace`). Menus, windows and sheets come from src/ui.js, so that Esc, focus and phones work everywhere.
 - The editor top bar stays on one line; Compile is the only filled button there.
 - For new UI, copy how a familiar real product does it (Overleaf first). The owner rejected invented designs as "AI-looking".
 - GitHub Pages caches files for 10 minutes. An update once made browsers run old app.js with new index.html and the

@@ -1,12 +1,14 @@
 // "From my figures": talks to the figkeep gallery, a small program on the user's own computer that keeps their plots.
 // It only ever hands out names, dates and pictures. No page code here, so it is easy to test.
 
+import { store } from './store.js';
+
 const PORTS = [4791, 4792];
 let base = ''; // the address that answered last
 
 /** All figures of the gallery on this computer, or null when it is not running (or the browser did not allow asking). */
 export async function myFigures() {
-  for (const url of base ? [base] : PORTS.map((p) => localStorage.getItem('tt-figures-url') || `http://127.0.0.1:${p}`)) {
+  for (const url of base ? [base] : PORTS.map((p) => store.getItem('tt-figures-url') || `http://127.0.0.1:${p}`)) {
     try {
       const r = await fetch(`${url}/share/figures`, { cache: 'no-store' }); // plain fetch: browsers are strict about pages talking to 127.0.0.1
       const j = await r.json();

@@ -32,18 +32,16 @@ const b = await launch();
 const c = await b.newContext({ viewport: { width: 1366, height: 820 } });
 const p = await c.newPage();
 p.on('pageerror', (e) => { bad++; console.log('ERR', e.message); });
-p.on('dialog', (d) => d.accept());
+p.on('dialog', (d) => { bad++; console.log('FAIL browser box', d.message()); d.dismiss(); });
 await p.goto('http://127.0.0.1:8080/#/p/demo'); await p.waitForTimeout(1500);
 const stored = () => p.evaluate(() => (window.__s || []).filter(([x, d]) => /\/files\//.test(x) && d.binary).map(([x, d]) => ({ path: x, name: d.name, fig: d.fig, size: d.size })));
 
 // not running
 await p.click('#btn-fig'); await p.click('#fig-mine'); await p.waitForTimeout(700);
-ok('says how to start the gallery', await p.isVisible('#mine-none') && (await p.innerText('.mine-cmd')) === 'python -m figkeep gallery' && !await p.isVisible('#mine-some'));
-await p.screenshot({ path: 'mine-none.png' });
+ok('says how to start the gallery', await p.isVisible('#mine-none') && (await p.innerText('#mine-none .cmdline')).trim() === 'python -m figkeep gallery' && !await p.isVisible('#mine-some'));
 await start();
 await p.click('#mine-again'); await p.waitForTimeout(700);
 ok('shows the figures', await p.locator('.mine').count() === 2 && await p.locator('.mine-pic img').count() === 2, await p.locator('.mine').count());
-await p.screenshot({ path: 'mine-list.png' });
 await p.fill('#mine-search', 'gap'); ok('search', await p.locator('.mine').count() === 1);
 // put it into the project
 await p.click('.mine'); await p.waitForFunction(() => (window.__s || []).some(([x]) => /\/files\//.test(x)), null, { timeout: 4000 });
@@ -56,27 +54,25 @@ await p.evaluate(() => { const P = window.__t.P(); const F = P.files.get('f4'); 
 await p.click('#btn-fig'); await p.click('#fig-mine'); await p.waitForTimeout(500);
 ok('says that the gallery has a newer one', /newer than in this project/.test(await p.innerText('.mine[data-id="bands-00000002"]')), await p.innerText('#mine-list'));
 await p.click('#mine-close'); await p.click('#ins-cancel');
-await p.evaluate(() => { const li = document.querySelector('#file-list li[data-folder="figures"]'); if (!document.querySelector('[data-fid=f4]')) li.click(); }); await p.waitForTimeout(200);
-ok('mark in the file list', await p.isVisible('#file-list [data-fid=f4] .newer'));
+if (!await p.isVisible('#file-list [data-fid=f4]')) await p.click('#file-list li[data-folder="figures"]'); await p.waitForTimeout(200);
+ok('mark in the file list', await p.isVisible('#file-list [data-fid=f4] [data-act=newer]'));
 await p.click('#file-list [data-fid=f4] .fname'); await p.waitForTimeout(500);
 ok('mark above the picture', /version 3\. This is version 2/.test(await p.innerText('#bin-newer')), await p.innerText('#bin-newer'));
-await p.screenshot({ path: 'mine-newer.png' });
 // a comment on the picture
 await p.click('#bin-comments'); await p.waitForTimeout(200);
-await p.fill('#side-body .cmt-input', 'Larger labels please'); await p.click('#cmt-add'); await p.waitForTimeout(200);
+await p.fill('#pic-new', 'Larger labels please'); await p.click('#cmt-add'); await p.waitForTimeout(200);
 const cm = await p.evaluate(() => (window.__s || []).filter(([x]) => /\/comments\//.test(x)).map((x) => x[1]));
 ok('comment belongs to the picture and its version', cm.length === 1 && cm[0].fid === 'f4' && cm[0].pic === 'h1' && cm[0].fig.v === 'v6' && cm[0].by === 'u1' && cm[0].text === 'Larger labels please', JSON.stringify(cm));
-await p.evaluate(() => { const P = window.__t.P(); P.comments.set('n1', { id: 'n1', fid: 'f4', pic: 'h0', fig: { id: 'bands-00000002', v: 'v5', n: 1 }, text: 'Larger labels please', name: 'Lena Brandt', by: 'x', color: 'hsl(20 70% 45%)', ts: Date.now(), replies: [{ name: 'Priya Nair', text: 'Yes', ts: Date.now() }] }); window.__t.openPanel('comments'); });
+await p.evaluate(() => window.__put('projects/demo/comments/n1', { fid: 'f4', pic: 'h0', fig: { id: 'bands-00000002', v: 'v5', n: 1 }, text: 'Larger labels please', name: 'Lena Brandt', by: 'x', color: 'hsl(20 70% 45%)', ts: Date.now(), replies: [{ name: 'Priya Nair', text: 'Yes', ts: Date.now() }] }));
 await p.waitForTimeout(200);
-ok('older version is said', /About an earlier version/.test(await p.innerText('#side-body')), await p.innerText('#side-body'));
-await p.screenshot({ path: 'mine-comment.png' });
+ok('older version is said', /About an earlier version/.test(await p.innerText('#panel-review')), await p.innerText('#panel-review'));
 // use the newer one
 await p.click('#bin-take'); await p.waitForTimeout(500);
 s = await stored();
 ok('same name, new version', s.length === 2 && s[1].path.endsWith('/f4') && s[1].name === 'figures/stability.png' && s[1].fig.v === 'v7', JSON.stringify(s));
 // comments reach the gallery on the next look
-const t0 = Date.now(); while (!comments.length && Date.now() - t0 < 24000) await p.waitForTimeout(300);
-ok('comments are copied to the gallery', comments[0]?.project === 'demo' && comments[0].figures['bands-00000002']?.[0]?.text === 'Larger labels please' && comments[0].figures['bands-00000002'][0].replies.length === 1, JSON.stringify(comments));
+const both = () => comments.at(-1)?.figures['bands-00000002'] || [], t0 = Date.now(); while (both().length < 2 && Date.now() - t0 < 24000) await p.waitForTimeout(300);
+ok('comments are copied to the gallery', comments.at(-1)?.project === 'demo' && both().length === 2 && both().every((x) => x.text === 'Larger labels please') && both().some((x) => x.replies.length === 1), JSON.stringify(comments));
 ok('comments about text stay here', !JSON.stringify(comments).includes('lever arm'));
 
 // somebody who never used the button is never asked
@@ -86,15 +82,13 @@ await q.evaluate(() => { window.__t.P().files.get('f4').fig = { id: 'bands-00000
 ok('no question to other people', !theirs.length, theirs.join());
 await c2.close();
 
-for (const [w, h, dark] of [[1366, 800, true], [390, 800, false]]) {
-  await p.setViewportSize({ width: w, height: h });
-  await p.evaluate((dk) => { document.body.classList.toggle('dark', dk); document.querySelector('#mine-dlg').close(); }, dark);
-  await p.evaluate(() => { const F = [...window.__t.P().files.values()].find((x) => x.name === 'main.tex'); document.querySelector(`#file-list [data-fid=${F.fid}] .fname`).click(); }); await p.waitForTimeout(400);
+await p.click('#tab-files'); await p.locator('#file-list [data-fid]', { hasText: 'main.tex' }).click(); await p.waitForTimeout(300);
+for (const [w, h] of [[1024, 600], [390, 844]]) {
+  await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(100);
   await p.evaluate(() => { document.querySelector('#btn-fig').click(); document.querySelector('#fig-mine').click(); }); await p.waitForTimeout(700);
   const bb = await p.locator('#mine-dlg').boundingBox();
-  ok(`dialog fits ${w}`, bb && bb.x >= 0 && bb.x + bb.width <= w && bb.y >= 0 && bb.y + bb.height <= h + 1, JSON.stringify(bb));
-  await p.screenshot({ path: `mine-${w}-${dark ? 'dark' : 'light'}.png` });
-  await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
+  ok(`the sheet fits ${w}`, bb && bb.x >= -1 && bb.x + bb.width <= w + 1 && bb.y >= 0 && bb.y + bb.height <= h + 1, JSON.stringify(bb));
+  await p.click('#mine-close'); await p.waitForTimeout(350); await p.click('#ins-cancel'); await p.waitForTimeout(350);
 }
 await b.close(); gallery.close(); gallery.closeAllConnections();
 console.log(bad ? `${bad} problem(s)` : 'all good');

@@ -1,13 +1,13 @@
 {
   "name": "TeXTogether",
   "short_name": "TeXTogether",
-  "description": "Write LaTeX together: live co-editing, comments, track changes and a PDF preview.",
+  "description": "Write LaTeX together: everyone types in the same file, with comments, suggestions and the PDF beside it.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#1b4bc2",
+  "theme_color": "#ffffff",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
