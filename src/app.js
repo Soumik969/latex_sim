@@ -111,6 +111,7 @@ $('#form-email').onsubmit = async (ev) => {
   try {
     if (mode === 'in') await signInWithEmailAndPassword(auth, who, word);
     else { const { user: u } = await createUserWithEmailAndPassword(auth, who, word); await sendEmailVerification(u, { url: location.origin + location.pathname }); }
+    pass.value = ''; // whoever signs out later on this computer leaves no password behind
   } catch (e) {
     const wrong = ['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-login-credentials'];
     if (wrong.includes(e?.code)) say('Wrong email or password. Try again, or reset the password.', pass);

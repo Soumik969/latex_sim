@@ -6,15 +6,15 @@ The next run reads this first. Keep it short and true: what works, what is half 
 | Piece | State | Notes |
 |---|---|---|
 | 0 Safety net | done 2026-12-25 | see below |
-| 1 One look | | |
-| 2 No more browser boxes | | |
-| 3 Projects and New project | | |
-| 4 Editor sidebar | | |
-| 5 Compile capsule and PDF | | |
-| 6 Comments, sharing, settings, history | | |
-| 7 Phone and tablet | | |
-| 8 Sign-in | | |
-| 9 Speed and last check | | |
+| 1 One look | done 2026-12-25 | colours, type, buttons, dark mode: `contrast.mjs` and `values.mjs` are clean |
+| 2 No more browser boxes | done 2026-12-25 | `src/ui.js`: names typed in place, Undo, sheets, menus, hints; `kit.mjs` fails a test when a browser box appears |
+| 3 Projects and New project | done 2026-12-25 | `src/projects.js`; tests `dashtest`, `trash`, `tags`, `tpl` |
+| 4 Editor sidebar | done 2026-12-25 | `src/editor.js`; tests `sidebar`, `find`, `errs`, `projver` |
+| 5 Compile capsule and PDF | done 2026-12-25 | test `compile` with a stand-in for the server: Stop, no quiet change of compiler, errors, this computer |
+| 6 Comments, sharing, settings, history | done 2026-12-25 | test `people`: two pages in one room of the stand-in database |
+| 7 Phone and tablet | done 2026-12-25 | tests `phone`, `widths`; a real iPhone and Android phone were not tried yet |
+| 8 Sign-in | done 2026-12-25 | test `signin`; pictures by `night/tests/frontpic.mjs`, icons by `night/tests/icons.mjs` |
+| 9 Speed and last check | done 2026-12-25 | the first page loads about half of what it did (251 KB instead of 495 KB, packed); the editor is loaded when it is needed |
 
 ## Piece 0, what is there
 - `src/store.js`: `store` instead of `localStorage` everywhere, `PREVIEW` (are we at `/next/`), `HOME` (today's address).
@@ -24,7 +24,10 @@ The next run reads this first. Keep it short and true: what works, what is half 
 - Tests: `keep.mjs` (all 30 commands), `nextpage.mjs` (the preview leaves today's settings alone), `previewsafe.mjs`. `mix.mjs <commit>` can start from any older version.
 
 ## Decisions
-(date, piece, decision, reason)
+- 2026-12-25: all pieces were built in one day session, on the owner's word ("finish it like a final product"), and the night run is paused.
+- 2026-12-25: `src/app.js` was split: `base.js`, `ui.js`, `files.js`, `projects.js`, `editor.js`. The editor is a file of its own that is loaded later; when it is gone after an update, the page starts again once.
+- 2026-12-25: a new field `thumb` on a project (page 1 as a small picture, under 40 KB, at most every 10 minutes). Old versions ignore it; the database rules did not change.
+- 2026-12-25: the preview at `next/` becomes a small page that forwards to the real address after the switch (`forward.html`).
 
 ## KEEP.md, ticked
 (copy the lines of a piece here once they work in the new design)

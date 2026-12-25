@@ -550,7 +550,7 @@ button.card, .card[data-go] { display: block; width: 100%; cursor: default; } .c
 .saver { display: flex; gap: 6px; margin: 4px 0 8px; } .saver .find { flex: 1; } .saver .btn { height: 32px; }
 .talk { display: flex; flex-direction: column; height: 100%; } .chat-list { flex: 1; overflow: auto; margin: 0 -10px; padding: 0 10px; } .by { font-size: 11px; line-height: 14px; color: var(--ink2); padding: 9px 11px 3px; } .say { max-width: 86%; width: fit-content; padding: 7px 11px; border-radius: 15px; background: var(--f2); margin-bottom: 4px; white-space: pre-wrap; overflow-wrap: anywhere; } .say.mine { margin-left: auto; background: var(--blue); color: #fff; } .by.mine { text-align: right; } .talk .find { flex: none; margin-top: 8px; padding-right: 4px; } .talk .ib { width: 24px; height: 24px; background: var(--blue); color: #fff; } .talk .ib .i { width: 14px; height: 14px; stroke-width: 2.4; } .talk .find:not(.full) .ib { display: none; }
 #panel-chat { overflow: hidden; padding-bottom: 10px; } #panel-chat .none { margin: auto; }
-.opt3 { display: flex; gap: 2px; margin-right: -7px; } .opt3 button { height: 22px; min-width: 24px; padding: 0 5px; border-radius: 7px; font-size: 11px; color: var(--ink2); text-align: center; } .opt3 button:hover { background: var(--f1); } .opt3 button[aria-pressed="true"] { background: var(--tint); color: var(--on); font-weight: 600; }
+.opt3 { display: flex; gap: 2px; margin-right: -7px; } .opt3 button { height: 22px; min-width: 24px; padding: 0 5px; border-radius: 7px; font-size: 11px; color: var(--ink); text-align: center; } .opt3 button:hover { background: var(--f1); } .opt3 button[aria-pressed="true"] { background: var(--tint); color: var(--on); font-weight: 600; }
 .hit { display: flex; gap: 8px; width: 100%; text-align: left; padding: 3px 8px; border-radius: 7px; font: 12px/18px var(--mono); } .hit:hover { background: var(--f1); } .hit .n { color: var(--ink2); min-width: 22px; text-align: right; font-size: 11px; } .hit .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .hit mark { background: var(--found); color: inherit; border-radius: 3px; }
 .sum { padding: 6px 8px; font-size: 12px; line-height: 16px; color: var(--ink2); } #panel-search > .find + .find { margin-top: 6px; } #panel-search .find { padding-right: 9px; } #panel-search .find .btn { height: 24px; font-size: 12px; padding: 0 9px; margin-right: -6px; }
 
@@ -627,7 +627,8 @@ button.card, .card[data-go] { display: block; width: 100%; cursor: default; } .c
   .dhead h1, .dhead.small h1 { font: 600 31px/38px var(--font); letter-spacing: -.024em; }
   .dswitch { width: 36px; height: 44px; } .dswitch .i { width: 20px; height: 20px; stroke-width: 2.2; }
   .dhead .find { order: 5; flex: 1 0 100%; width: auto; } #dash-view { display: none; }
-  .me { order: 3; } #btn-new { order: 4; width: 44px; padding: 0; } #btn-new span { display: none; } #btn-new .i { margin: 0; width: 21px; height: 21px; stroke-width: 2.2; }
+  .me { order: 3; display: grid; place-items: center; width: 44px; height: 44px; margin: 0 -7px; }
+  .ph, .fold { height: 44px; } #btn-new { order: 4; width: 44px; padding: 0; } #btn-new span { display: none; } #btn-new .i { margin: 0; width: 21px; height: 21px; stroke-width: 2.2; }
   .cols { display: none; } .dmain > .note { margin: 4px 20px 10px; }
   #project-list { padding: 2px 0 calc(40px + var(--safe-b)); }
   .proj-card { grid-template-columns: 38px minmax(0, 1fr) 44px; column-gap: 14px; height: 70px; margin-left: 20px; padding: 0 8px 0 0; border-radius: 0; contain-intrinsic-height: 70px; }

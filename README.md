@@ -3,32 +3,33 @@
 A free, collaborative LaTeX editor for your team, hosted on **GitHub Pages**: https://soumik969.github.io/latex_sim/
 
 **Writing**
-- Real-time editing together: everyone's changes merge live, with colored cursors and an "online" indicator.
+- Real-time editing together: everyone's changes merge live, with colored cursors and the faces of the people who are here.
 - Projects with **folders**, text files (`.tex`, `.bib`, `.sty`, `.cls`, …) and **images** (`.png`, `.jpg`, `.svg`, `.gif`, `.webp`, `.pdf`). Drag & drop files or whole folders.
-- **Templates**: Article, Thesis/Report, IEEE conference, Beamer presentation, CV, Letter, Blank.
-- **Upload a .zip** as a new project, and **download** any project as `.zip`.
+- **Templates**, shown as pages: Article, IEEE conference, Thesis, Slides, Poster, Lab report, Homework, CV, Letter, Blank.
+- **Projects page**: as a list or as small pages, with search, private tags, an archive, and a Trash that keeps everything for 30 days. **Upload a .zip** as a new project, and **download** one or several projects as `.zip`.
 - **Tabs** for open files, and a clickable **outline** of chapters and sections (across `\input`/`\include` files).
-- **VS Code-style layout**: drag the dividers to resize the file tree, outline, editor, side panel and PDF; hide the file tree (`Ctrl+B`) or the PDF (`Ctrl+Alt+B`); collapse *Files* to see only the outline. Your layout is remembered.
-- **Quick open** (`Ctrl+P`): jump to a file by typing part of its name; `>` for commands, `@` (or `Ctrl+Shift+O`) for sections, `:` (or `Ctrl+G`) for a line.
+- **One sidebar with six panels**: Files, Search, Issues, Review, History and Chat. Drag its edge or the edge of the PDF; hide the sidebar (`Ctrl+B`) or the PDF (`Ctrl+Alt+B`); the three buttons at the top right show the source, both, or the PDF. Your layout is remembered.
+- **Names are typed where they stand**, and things happen at once with **Undo** instead of a question. Only what cannot be undone asks first.
+- **Go to anything** (`Ctrl+P`): jump to a file by typing part of its name; `>` (or `Ctrl+Shift+P`) for commands, `@` (or `Ctrl+Shift+O`) for sections, `:` (or `Ctrl+G`) for a line.
 - **Folding**: fold sections and `\begin…\end` environments from the gutter, or fold everything from `Ctrl+P` → `>fold`.
 - **Autocomplete**: `\cite{` suggests keys from your `.bib` files, `\ref{` suggests labels, `\begin{` inserts whole environments (figure, table, align, …), plus about 150 commands, your own `\newcommand`s, file names and images.
 - **Paste or drop an image** straight into the editor: it's uploaded to `figures/` and a figure block is inserted.
 - **From my figures**: take plots from figkeep, a program that keeps your Python figures on your own computer. The PDF goes into `figures/`; when you make the plot again, the file is marked and one click brings the new version under the same name.
 - **Save status** at the top ("Saved", "Saving…", "Offline: changes are kept on this device").
-- Spell check, **grammar check** (LanguageTool), word count, dark mode, **choice of editor font** and size, **Vim** keybindings, find & replace.
-- Works on **phones**: one pane at a time (Files · Editor · PDF).
+- Spell check, **grammar check** (LanguageTool), word count, light and dark (or like your computer), **choice of editor font** and size, **Vim** keybindings, find & replace.
+- Works on **phones** and tablets: one view at a time (Files, Source, PDF), menus that come up from below, and a row of LaTeX keys above the keyboard.
 
 **Compiling**
 - Full TeX Live: pdfLaTeX, XeLaTeX or LuaLaTeX, with BibTeX/Biber run automatically.
-- Built-in PDF viewer with zoom that keeps your place when you recompile.
-- **Readable errors and warnings** with file and line number. Click one to jump to it.
-- **Compile details**: click the compile time in the status bar to see where the time went (upload, LaTeX, PDF), how often LaTeX ran and why, and tips when something is slow.
+- **Stop** a compile at any time. Built-in PDF viewer with zoom that keeps your place when you recompile.
+- **Errors and warnings in plain words**, next to the line and in *Issues*, with a proposal when a command is misspelled. Click one to jump to it.
+- **Compile details**: click the time beside *Compile* to see where the time went (upload, LaTeX, PDF), how often LaTeX ran and why, and tips when something is slow. The main file, the engine and where to compile are chosen there too.
 - **Fast preview** (with your own compile server or the compiler on your laptop): pictures are drawn as boxes while you edit, so documents with many pictures compile several times faster. Switch it off for the final PDF.
 
 **Reviewing**
-- **Comments** on selected text, with replies and resolve.
+- **Comments** beside the words they are about, with replies and resolve.
 - **Comments on pictures**: open a picture and press *Comments*. A comment remembers which version of the picture it is about.
-- **Track changes**: when switched on, edits become suggestions that others **accept or reject**.
+- **Suggest changes**: when switched on, edits become suggestions that others **accept or reject**.
 - **History**: automatic versions every 10 minutes while editing, plus named versions. Compare with the current file and restore.
 - **Chat** per project.
 - **@mentions**: type `@` in a comment to mention someone; they get an email (and comment authors get an email when someone replies), when the compile server has email set up.
@@ -39,7 +40,7 @@ A free, collaborative LaTeX editor for your team, hosted on **GitHub Pages**: ht
 - **Team access**: limit who can create projects to your domains (e.g. `iitb.ac.in`) or a list of emails.
 
 **Backups**
-- **Back up all projects** as one `.zip` from the dashboard.
+- **Back up all projects** as one `.zip` from the menu of your account (your picture, top right).
 - **GitHub sync**: push a project to a GitHub repository (one commit per push) and pull changes back.
 
 Cost: $0. GitHub Pages hosts the site, Firebase (Authentication + Firestore, free Spark plan) handles logins and data, and [texlive.net](https://texlive.net) compiles.
@@ -67,19 +68,19 @@ Repository **Settings → Pages** → Source *Deploy from a branch*, branch `mai
 Site: `https://soumik969.github.io/latex_sim/`
 
 ## Using it
-- **New project:** choose a template, or click **Upload .zip** to import an existing project.
-- **Compile:** **Compile** or `Ctrl/Cmd + S`. Turn on auto-compile in **Settings** (the sliders button at the top right). If there are errors, the **Logs** tab opens; click an error to jump to that line.
-- **Files:** use the buttons at the top of the file list (new file, new folder, upload) or drag & drop. Hover a file to rename/move it (type `folder/name.tex`), delete it, or make it the main file (marked with a star).
+- **New project:** choose a template, or press **Upload a .zip…** there to import an existing project. The name is typed right in the title.
+- **Compile:** press **Compile** or `Ctrl/Cmd + S`. *Compile while typing* is in the details beside it and in **Settings → Compiling**. If there are errors, **Issues** opens; click one to jump to that line.
+- **Files:** press **+** above the list (new file, new folder, upload) or drag & drop. The dots at a file (or a right click) rename, download or delete it, or make it the main file. Drag a file onto a folder to move it. With the keyboard: arrows, `F2`, `Del`.
 - **Images:** upload them, then use `\includegraphics[width=\linewidth]{figures/plot.png}`.
-- **Comments:** select text → **Comments** → write → *Comment on selection*.
-- **Track changes:** **Review** → switch on *Track changes*. Everyone's edits become suggestions; accept or reject each one, or all at once.
+- **Comments:** select text, press the comment button above the text (or `Ctrl+Alt+M`) and write. All of them are in **Review**.
+- **Suggest changes:** switch it on in **Review**. Everyone's edits become suggestions; accept or reject each one, or all at once.
 - **History:** **History** → click a version to see what changed, then *Restore* it.
-- **Share:** **Share** → enter emails → choose *Can edit*, *Can comment* or *Can view* → **Add & invite** → **Send with Gmail**. Any editor can invite people. Only the owner can change roles, remove people or delete the project.
-- **Settings:** main file, compiler, auto-compile, Fast preview, where to compile, theme, editor font and size, keybindings, spell check, word count, grammar check, download PDF or source `.zip`, GitHub backup, keyboard shortcuts.
-- **Layout:** drag any divider; drag a pane almost shut to hide it and drag it back to show it; double-click a divider to reset it. The two panel buttons at the top (left of the title and far right) hide or show the file tree and the PDF. Click **Files** or **Outline** to collapse that section. On a Mac, use ⌘ instead of Ctrl.
-- **Which file compiles:** the open file if it is a complete document (has `\documentclass`), otherwise the main file (marked with a star). The status bar shows which one.
-- **Team access** (dashboard → **Team access**): the first person to open it becomes its admin. Turn off "Anyone can create projects", then list allowed domains and emails. People who aren't allowed can still open projects they're invited to. **Set this up right after deploying**, before anyone else claims it.
-- **GitHub sync** (Settings → GitHub backup): create a repository on GitHub, then a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with access to only that repository and **Contents: Read and write**. Paste the repository and token, then **Push**. The token is kept only in your browser. Push makes the branch match the project (files you deleted in the project are deleted on GitHub); Pull replaces files that exist in both with the GitHub version and keeps the rest (old versions stay in History).
+- **Share:** press **Share**, type emails, choose *Can edit*, *Can comment* or *Can view*, and press **Add**. Any editor can invite people. Only the owner can change roles, remove people or delete the project.
+- **Settings** (`Ctrl+,` or the dots at the top right): font and size, key bindings, equation preview, spelling, grammar, appearance, compiling, shortcuts, and for this project the main file, engine, people, downloads and the GitHub backup.
+- **Layout:** drag any edge; drag the sidebar almost shut to hide it; double-click an edge for the usual size. Click **Files** or **Outline** to collapse that section. On a Mac, use ⌘ instead of Ctrl.
+- **Which file compiles:** the open file if it is a complete document (has `\documentclass`), otherwise the main file (it says *Main* in the list). Its name stands beside **Compile**.
+- **Team access** (your picture at the top right → **Team access…**): the first person to open it becomes its admin. Turn off "Anyone can create projects", then list allowed domains and emails. People who aren't allowed can still open projects they're invited to. **Set this up right after deploying**, before anyone else claims it.
+- **GitHub sync** (Settings → GitHub): create a repository on GitHub, then a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with access to only that repository and **Contents: Read and write**. Paste the repository and token, then **Save to GitHub**. The token is kept only in your browser. Push makes the branch match the project (files you deleted in the project are deleted on GitHub); Pull replaces files that exist in both with the GitHub version and keeps the rest (old versions stay in History).
 - **Grammar check** (Settings → Check grammar): checks the open file with the free [LanguageTool](https://languagetool.org) service. Math, citations and commands are hidden first; the text is sent to languagetool.org, so don't use it on confidential work. Click an underline to see suggestions.
 - **Mentions:** type `@` in a comment or reply and pick a person.
 
@@ -112,7 +113,7 @@ python3 -m http.server 8080   # then open http://localhost:8080
 `dist/` is committed so that GitHub Pages needs no build step. Rebuild it after changing anything in `src/`.
 
 ### How it works
-- `src/app.js` uses CodeMirror 6 for the editor and Yjs (a CRDT) to merge edits. Each batch of edits is stored as a small update document in Firestore under `projects/<id>/files/<id>/updates`. Updates are periodically compacted into a single snapshot.
+- `src/app.js` is the start (signing in, which page is shown), `src/projects.js` the projects page, and `src/editor.js` the editor, which is loaded only when it is needed. `src/ui.js` has the menus, sheets, names typed in place and Undo; `src/base.js` what all of them share. The editor uses CodeMirror 6, and Yjs (a CRDT) to merge edits. Each batch of edits is stored as a small update document in Firestore under `projects/<id>/files/<id>/updates`. Updates are periodically compacted into a single snapshot.
 - `firestore.rules` makes sure only signed-in users whose verified email is in a project's member list can read or write it, enforces roles (editors, commenters, viewers), and checks `config/access` (team access) before a project is created.
 - `src/complete.js` (autocomplete), `src/grammar.js` (LanguageTool), `src/github.js` (GitHub sync through the REST API: only changed files are uploaded).
 - Compiling posts all project files to `https://texlive.net/cgi-bin/latexcgi`. The main file is renamed to `document.tex`, folders are flattened (`chapters/intro.tex` → `chapters__intro.tex`) with references rewritten to match, and images are converted in the browser into ASCII-only PDFs (`src/images.js`), because the service accepts text files only.

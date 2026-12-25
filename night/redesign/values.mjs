@@ -3,7 +3,7 @@
 //   node night/redesign/values.mjs --mock   the mockups
 // From piece 1 on it must end with "one family": every size and corner comes from mock/ui.css.
 import { pool, start } from './site.mjs';
-const SIZES = [11, 12, 13, 14, 17, 21, 28, 60], EXTRA = [9, 10, 16, 19, 31]; // 9 and 10: initials in small avatars. 16: text on a phone. 19: the name in the logo. 31: the title on a phone
+const SIZES = [11, 12, 13, 14, 17, 21, 28, 60], EXTRA = [0, 9, 10, 16, 19, 31]; // 0: the word on the phone's Compile button, which shows only its sign. 9 and 10: initials in small avatars. 16: text on a phone. 19: the name in the logo. 31: the title on a phone
 const CORNERS = [0, 2, 2.5, 3, 4, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 18, 30]; // the token corners and their inner corners, as in the mockups; capsules (30 or more) are always fine
 const S = await start(), sizes = new Map(), corners = new Map();
 const panel = (n) => (p) => p.evaluate((x) => window.__t.openPanel(x), n);

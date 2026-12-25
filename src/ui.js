@@ -59,23 +59,32 @@ export function place(e, r, { align = 'right', gap = 5, margin = 8 } = {}) {
   e.style.top = `${Math.max(margin, down ? r.bottom + gap : r.top - gap - Math.min(h, room))}px`;
   e.style.setProperty('--from', `${down ? 'top' : 'bottom'} ${align === 'left' ? 'left' : align === 'mid' ? 'center' : 'right'}`);
 }
-// On a phone menus and windows come up from below over a dimmed page, and the back gesture closes them.
-let back = false;
+// On a phone menus and windows come up from below over a dimmed page.
+// The back gesture closes one thing after the other: each of them is one step in the history of the browser.
+const steps = [];
+let sheet = null; // closes the page's own sheet (the sidebar on a phone) while that is open
+const isUp = (what) => (what === 'side' ? !!sheet : !!(menu || pop || $('dialog[open]')));
+function step(what) { if (steps.at(-1) !== what) { steps.push(what); history.pushState({ low: steps.length }, ''); } }
+function leave() { // closed in another way: its step goes too
+  setTimeout(() => {
+    let n = 0;
+    while (steps.length && !isUp(steps.at(-1))) { steps.pop(); n++; }
+    if (n && history.state?.low === steps.length + n) history.go(-n);
+  }, 60);
+}
+addEventListener('popstate', () => {
+  for (const what of steps.splice(history.state?.low || 0).reverse()) {
+    if (what === 'side') { const close = sheet; sheet = null; close?.(); } else { closeMenu(); closePop(); $$('dialog[open]').forEach((d) => d.close()); }
+  }
+});
+export function lowSheet(close) { sheet = close; if (close) step('side'); else leave(); }
 function veil(close) {
   const v = el('div', 'veil');
   v.onclick = close;
   document.body.append(v);
-  if (!back) { back = true; history.pushState({ low: true }, ''); }
+  step('over');
   return v;
 }
-function leave() {
-  setTimeout(() => { if (back && !menu && !pop && !$('dialog[open]')) { back = false; if (history.state?.low) history.back(); } }, 60);
-}
-addEventListener('popstate', () => {
-  if (!back) return;
-  back = false;
-  closeMenu(); closePop(); $$('dialog[open]').forEach((d) => d.close());
-});
 export function pullDown(e, close) {
   const grab = $('.grab', e);
   if (!grab) return;
@@ -196,7 +205,7 @@ export function openSheet(d, { focus = null, onClose = null } = {}) {
   if (d.open) return;
   if (!$('.grab', d)) d.insertAdjacentHTML('afterbegin', '<i class="grab"></i>');
   d.showModal();
-  if (isPhone()) { if (!back) { back = true; history.pushState({ low: true }, ''); } pullDown(d, () => d.close('cancel')); }
+  if (isPhone()) { step('over'); pullDown(d, () => d.close('cancel')); }
   d.addEventListener('close', () => { onClose?.(d.returnValue); leave(); }, { once: true });
   const f = focus && $(focus, d);
   if (f && !(isPhone() && f.matches('input, textarea'))) f.focus(); else { d.tabIndex = -1; d.focus(); }

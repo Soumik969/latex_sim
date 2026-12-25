@@ -33,7 +33,7 @@ import {
   user, myEmail, EMAIL_RE, displayName, roleOf, ROLE, colorFor, face, avatar, learnName, personName, firstName, ago, agoShort, clock, fullDate, dayName, niceError,
 } from './base.js';
 import { store, PREVIEW, HOME } from './store.js';
-import { toast, hideToast, undoable, finishUndo, openMenu, closeMenu, openPop, closePop, popOpen, placePop, openSheet, ask, nameInPlace, isNaming, oneStop, moveIn, pullDown } from './ui.js';
+import { toast, hideToast, undoable, finishUndo, openMenu, closeMenu, openPop, closePop, popOpen, placePop, openSheet, ask, nameInPlace, isNaming, oneStop, moveIn, pullDown, lowSheet } from './ui.js';
 import {
   ext, isTextName, PATH_RE, FOLDER_RE, TEXT_EXT, cleanPath, MAX_UPLOAD, LARGE_TEXT, sha256, deleteAll, yUpdateFor, storeBinary, getBytes, hashOf, copyProject, zipBlob,
 } from './files.js';
@@ -926,7 +926,7 @@ function newThing(folder, dir = '') {
       await setDoc(r, { name: n, created: serverTimestamp() });
       for (let i = 0; i < 40 && P && !P.files.has(r.id); i++) await sleep(50);
       selectFile(r.id);
-      if (isPhone()) toggleSide(false);
+      showSource();
     },
     done: () => { li.remove(); treeHtml = ''; renderFiles(); },
   });
@@ -979,7 +979,7 @@ tree.addEventListener('click', async (e) => {
   oneStop(tree, 'li[role]', li);
   if (li.dataset.folder != null) return toggleFolder(li.dataset.folder);
   selectFile(li.dataset.fid);
-  if (isPhone()) toggleSide(false);
+  showSource();
 });
 tree.addEventListener('contextmenu', (e) => { const li = e.target.closest('li[role]'); if (li && !(P.readOnly && li.dataset.folder != null)) { e.preventDefault(); fileMenu(li, isPhone() ? null : { x: e.clientX, y: e.clientY }); } });
 let typed = '', typedAt = 0;
@@ -1237,6 +1237,7 @@ function toggleSide(on = !sideShown()) {
     shade?.remove(); shade = null;
     if (on) { shade = document.createElement('div'); shade.className = 'veil'; if (!isPhone()) { shade.style.background = 'transparent'; shade.style.zIndex = 39; } shade.onclick = () => toggleSide(false); edView.append(shade); }
     applyLayout();
+    if (isPhone()) lowSheet(on ? () => toggleSide(false) : null); // the back gesture closes it
   } else { lay.noSide = !on; saveLayout(); }
   if (on && P?.panel === 'chat') markChatSeen();
   if (!on && $('#sidebar').contains(document.activeElement)) P?.view?.focus();
