@@ -24,3 +24,4 @@ Reorder, add or remove lines whenever you like.
 - projver.mjs (item 3; stub.mjs now also keeps saved versions)
 - tags.mjs (item 4)
 - tpl.mjs (item 5; compiles every template when latexmk is installed)
+- figures.mjs (From my figures, comments on pictures; uses port 4791, so close a running figkeep gallery first)

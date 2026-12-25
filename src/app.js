@@ -29,6 +29,7 @@ import { TEMPLATES } from './templates.js';
 import { parseLog, countWords, explainError } from './latex.js';
 import { mathPreview, macrosFrom, mathAt } from './mathpreview.js';
 import { buildFigure, buildTable, parseTsv, labelFrom, hasPackage, packageSpot } from './insert.js';
+import { myFigures, previewOf, fileFor, download, newerThan, plainName, commentsForGallery, sendComments } from './figures.js';
 import { SYMBOL_GROUPS, findSymbols, symbolInsert } from './symbols.js';
 import { imageToAsciiPdf, isImageName, mimeFor } from './images.js';
 import { PdfView } from './pdfview.js';
@@ -803,10 +804,11 @@ const yUpdateFor = (text) => {
 };
 
 // Save a binary (or large text) file: small ones inline, big ones split into chunks.
-async function storeBinary(pid, fref, name, bytes, { largeText = false } = {}) {
+async function storeBinary(pid, fref, name, bytes, { largeText = false, fig = null } = {}) {
   const hash = await sha256(bytes);
   const base = { name, binary: true, size: bytes.length, mime: largeText ? 'text/plain' : mimeFor(name), hash, created: serverTimestamp() };
   if (largeText) base.largeText = true;
+  if (fig) base.fig = fig; // came from the user's figure gallery: { id, v (version), n (its number) }
   if (bytes.length <= MAX_INLINE) {
     await setDoc(fref, { ...base, data: Bytes.fromUint8Array(bytes), chunks: 0 });
   } else {
@@ -1133,16 +1135,18 @@ function startProjectListeners(p) {
       const ex = p.files.get(fid);
       if (!ex) {
         if (d.folder) p.files.set(fid, { fid, name: d.name, folder: true, loaded: true, destroy() {} });
-        else if (d.binary) p.files.set(fid, { fid, name: d.name, binary: true, data: d.data, size: d.size, mime: d.mime, hash: d.hash, largeText: d.largeText, loaded: true, destroy() {} });
+        else if (d.binary) p.files.set(fid, { fid, name: d.name, binary: true, data: d.data, size: d.size, mime: d.mime, hash: d.hash, largeText: d.largeText, fig: d.fig, loaded: true, destroy() {} });
         else p.files.set(fid, startFileSync(p, fid, d.name));
       } else {
         ex.name = d.name;
+        if (d.binary) ex.fig = d.fig;
         if (d.binary && (d.hash !== ex.hash || d.size !== ex.size || !d.hash)) {
           Object.assign(ex, { data: d.data, size: d.size, mime: d.mime, hash: d.hash, largeText: d.largeText, bytes: null, _hash: null });
           if (p.active === fid) selectFile(fid, true);
         }
       }
     }
+    watchFigures();
     if (!p.active || !p.files.has(p.active)) {
       const docs = [...p.files.values()].filter((F) => !F.folder);
       const last = p.files.get(localStorage.getItem(`tt-active-${pid}`));
@@ -1181,6 +1185,7 @@ function startProjectListeners(p) {
     const open = [...p.comments.values()].filter((c) => !c.resolved).length;
     setBadge('comments', open);
     scheduleMarks();
+    tellGallery();
     if (p.panel === 'comments') renderPanel();
   }, () => {}));
 
@@ -1448,10 +1453,14 @@ async function showBinary(F) {
   $('#editor').innerHTML = `
     <div class="binary-view">
       <div class="row"><b>${esc(F.name)}</b><span class="muted small">${F.size > 1048576 ? `${(F.size / 1048576).toFixed(1)} MB` : `${Math.round((F.size || 0) / 1024)} KB`}</span><span class="spacer"></span>
+      ${kind === 'image' || kind === 'pdf' ? '<button id="bin-comments">Comments</button>' : ''}
       <a class="btn" href="${url}" download="${esc(F.name.split('/').pop())}">Download</a></div>
+      <div id="bin-newer" class="bin-newer"></div>
       ${preview}
       ${kind === 'image' || kind === 'pdf' ? `<p class="muted small">Use it in LaTeX with <code>\\includegraphics[width=\\linewidth]{${esc(F.name)}}</code></p>` : ''}
     </div>`;
+  $('#bin-comments')?.addEventListener('click', () => openPanel('comments'));
+  showNewer();
 }
 
 function mountEditor(F) {
@@ -1850,6 +1859,7 @@ function renderFiles() {
       const icon = ic(F.binary ? (F.largeText ? 'file-text' : F.mime === 'application/pdf' || !isImageName(F.name) ? 'file' : 'image') : ext(F.name) === 'bib' ? 'book' : 'file-text', 'ftype');
       html.push(`<li data-fid="${F.fid}" class="${F.fid === P.active ? 'active' : ''}" style="--d:${depth}">
         <span class="fname" title="${F.fid === mainFid ? `${esc(F.name)} (main file: the one that is compiled)` : esc(F.name)}">${F.fid === mainFid ? ic('star', 'fill star ftype') : icon} ${esc(base)}</span>
+        ${!ro && newerThan(F.fig, mine.list) ? `<button data-act="newer" class="newer" title="There is a newer version in your figures. Click to use it.">${ic('reset')}</button>` : ''}
         ${ro ? '' : `<span class="acts">
           ${F.fid === mainFid || ext(F.name) !== 'tex' ? '' : `<button data-act="main" title="Make main file">${ic('star')}</button>`}
           <button data-act="rename" title="Rename / move">${ic('pencil')}</button>
@@ -1899,7 +1909,9 @@ $('#file-list').onclick = async (ev) => {
     }
     const fid = li.dataset.fid;
     const F = P.files.get(fid);
-    if (act === 'main') {
+    if (act === 'newer') {
+      await useNewer(F);
+    } else if (act === 'main') {
       await updateDoc(projDoc(pid), { mainFile: fid });
     } else if (act === 'rename') {
       const n = cleanPath(prompt('New name (use folder/name.tex to move it into a folder)', F.name) || '');
@@ -2832,7 +2844,7 @@ function paletteCommands() {
     { label: 'Fold everything', key: 'Ctrl+Alt+[', run: () => P.view && foldAll(P.view) },
     { label: 'Unfold everything', key: 'Ctrl+Alt+]', run: () => P.view && unfoldAll(P.view) },
     ...(ro ? [] : [{ label: 'Insert a symbol…', run: () => setTimeout(openSymbols, 0) }]),
-    ...(ro ? [] : [{ label: 'Insert a figure…', run: () => setTimeout(() => openInsert('figure'), 0) }, { label: 'Insert a table…', run: () => setTimeout(() => openInsert('table'), 0) }]),
+    ...(ro ? [] : [{ label: 'Insert a figure…', run: () => setTimeout(() => openInsert('figure'), 0) }, { label: 'Insert from my figures…', run: () => setTimeout(() => { openInsert('figure'); openMine(); }, 0) }, { label: 'Insert a table…', run: () => setTimeout(() => openInsert('table'), 0) }]),
     { label: 'Go to line…', key: 'Ctrl+G', run: () => setTimeout(() => openPalette(':'), 0) },
     { label: 'Go to section…', key: 'Ctrl+Shift+O', run: () => setTimeout(() => openPalette('@'), 0) },
     { label: 'Search in all files', key: 'Ctrl+Shift+F', run: () => openSearch() },
@@ -3097,6 +3109,132 @@ $('#fig-file').addEventListener('change', async (e) => {
   while (!pictures().some((F) => F.name === name) && Date.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 150));
   fillPictures(name);
 });
+// ---------- From my figures: plots kept by figkeep on this computer ----------
+// Asked only after the user has used the button once in this browser, so nobody else gets a question from the browser.
+const mine = { list: null, timer: null, urls: new Map(), sent: '' };
+const usesGallery = () => localStorage.getItem('tt-figures') === '1';
+async function askGallery() {
+  mine.list = await myFigures();
+  if (mine.list) localStorage.setItem('tt-figures', '1');
+  return mine.list;
+}
+async function openMine() {
+  const none = $('#mine-none'), some = $('#mine-some');
+  if (!$('#mine-dlg').open) $('#mine-dlg').showModal();
+  const list = await askGallery();
+  none.classList.toggle('hidden', !!list);
+  $('#mine-again').classList.toggle('hidden', !!list);
+  some.classList.toggle('hidden', !list);
+  if (list) { $('#mine-search').value = ''; renderMine(); $('#mine-search').focus(); }
+}
+function renderMine() {
+  const words = $('#mine-search').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = mine.list.filter((f) => words.every((w) => f.name.toLowerCase().includes(w)));
+  const inside = new Map([...P.files.values()].filter((F) => F.fig).map((F) => [F.fig.id, F]));
+  $('#mine-list').innerHTML = list.slice(0, 200).map((f) => {
+    const F = inside.get(f.id);
+    const note = !F ? '' : F.fig.v === f.version ? 'in this project' : 'newer than in this project';
+    return `<button type="button" class="mine" data-id="${esc(f.id)}" title="${esc(f.name)}"><span class="mine-pic"></span><b>${esc(f.name)}</b><span class="muted small">${timeAgo(Date.parse(f.made))}${note ? `, ${note}` : ''}</span></button>`;
+  }).join('') || `<p class="muted">${mine.list.length ? 'No figure has this name.' : 'Your gallery has no figures yet.'}</p>`;
+  const seen = new IntersectionObserver((es) => es.forEach(async (e) => {
+    if (!e.isIntersecting) return;
+    seen.unobserve(e.target);
+    const f = mine.list?.find((x) => x.id === e.target.dataset.id);
+    if (!f?.show) return;
+    try {
+      if (!mine.urls.has(f.show)) mine.urls.set(f.show, await previewOf(f));
+      const img = new Image(); img.alt = ''; img.src = mine.urls.get(f.show);
+      e.target.querySelector('.mine-pic').replaceChildren(img);
+    } catch { /* it stays blank */ }
+  }), { root: $('#mine-list'), rootMargin: '300px' });
+  $('#mine-list').querySelectorAll('.mine').forEach((b) => seen.observe(b));
+}
+/** Put a figure of the gallery into the project, or over the version that is there. Returns its name in the project. */
+async function takeFigure(f, old) {
+  const file = fileFor(f, old && ext(old.name));
+  if (file.size > MAX_UPLOAD) throw new Error(`${f.name} is larger than ${MAX_UPLOAD / 1048576} MB`);
+  let into = old && ext(old.name) === file.kind ? old : null;
+  let name = into?.name;
+  if (!into) {
+    const folder = [...P.files.values()].some((F) => F.name === 'figures' || F.name.startsWith('figures/')) ? 'figures/' : '';
+    name = `${folder}${plainName(f.name)}.${file.kind}`;
+    const there = [...P.files.values()].find((F) => F.name === name);
+    if (there && there.fig?.id !== f.id) {
+      if (there.binary && confirm(`${name} is already in this project. Replace it with the figure from your gallery?`)) into = there;
+      else for (let n = 2; nameTaken(name); n++) name = `${folder}${plainName(f.name)}-${n}.${file.kind}`;
+    } else into = there;
+  }
+  const pid = P.pid;
+  const bytes = await download(file);
+  if (P?.pid !== pid) return null;
+  await storeBinary(pid, into ? doc(filesCol(pid), into.fid) : doc(filesCol(pid)), name, bytes, { fig: { id: f.id, v: f.version, n: f.number } });
+  return name;
+}
+async function useNewer(F) {
+  await askGallery();
+  const f = newerThan(F.fig, mine.list);
+  if (!f) { toast(mine.list ? 'This is already the newest version.' : 'Your figure gallery is not running.'); return renderFiles(); }
+  const name = await takeFigure(f, F);
+  if (name) toast(`${name} is now version ${f.number}. ${settings.auto ? '' : 'Compile to see it in the PDF.'}`.trim(), 4000);
+}
+function showNewer() {
+  const box = $('#bin-newer');
+  if (!box) return;
+  const F = P?.files.get(P.active);
+  const f = newerThan(F?.fig, mine.list);
+  box.innerHTML = !F?.fig ? '' : f ? `<span>Your gallery has version ${f.number}. This is version ${F.fig.n}.</span>${P.readOnly ? '' : '<button id="bin-take">Use the newer one</button>'}` : `<span class="muted small">Version ${F.fig.n} from a figure gallery</span>`;
+  $('#bin-take')?.addEventListener('click', () => useNewer(F).catch((e) => toast(niceError(e))));
+}
+// look now and then whether a plot was made again; comments on the pictures go the other way
+function watchFigures() {
+  clearTimeout(mine.timer);
+  if (!P || !usesGallery() || ![...P.files.values()].some((F) => F.fig)) return;
+  const pid = P.pid;
+  const look = async () => {
+    if (P?.pid !== pid) return;
+    if (!document.hidden) {
+      const before = JSON.stringify(mine.list?.map((f) => f.version));
+      await askGallery();
+      if (P?.pid !== pid) return;
+      if (before !== JSON.stringify(mine.list?.map((f) => f.version))) { renderFiles(); showNewer(); }
+      tellGallery();
+    }
+    mine.timer = setTimeout(look, 20_000);
+  };
+  mine.timer = setTimeout(look, 300);
+}
+function tellGallery() {
+  if (!P || !mine.list || !usesGallery()) return;
+  const all = commentsForGallery([...P.files.values()], [...P.comments.values()], tsMs);
+  const known = Object.fromEntries(Object.entries(all).filter(([id]) => mine.list.some((f) => f.id === id)));
+  const now = JSON.stringify([P.pid, P.meta?.name, known]);
+  if (!Object.keys(known).length || now === mine.sent) return;
+  mine.sent = now;
+  sendComments(P.pid, P.meta?.name || 'Project', known).catch(() => { mine.sent = ''; });
+}
+$('#fig-mine').onclick = () => openMine();
+$('#mine-again').onclick = () => openMine();
+$('#mine-close').onclick = () => $('#mine-dlg').close();
+$('#mine-search').addEventListener('input', renderMine);
+$('#mine-list').addEventListener('click', async (e) => {
+  const b = e.target.closest('.mine');
+  const f = b && mine.list?.find((x) => x.id === b.dataset.id);
+  if (!f || b.disabled) return;
+  b.disabled = true;
+  try {
+    const old = [...P.files.values()].find((F) => F.fig?.id === f.id);
+    const name = old?.fig.v === f.version ? old.name : await takeFigure(f, old);
+    if (!name) return;
+    const t0 = Date.now();
+    while (!pictures().some((F) => F.name === name) && Date.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 100));
+    $('#mine-dlg').close();
+    fillPictures(name);
+    watchFigures();
+    if (old && old.fig.v !== f.version) toast(`${name} is now version ${f.number}.`, 3000);
+  } catch (er) { toast(niceError(er)); }
+  b.disabled = false;
+});
+
 // make sure the main file loads the package; add it after \documentclass when it is missing
 function ensurePackage(name) {
   const main = P.files.get(P.meta?.mainFile);
@@ -3353,11 +3491,13 @@ function renderComments(body) {
   const F = P.files.get(P.active);
   const list = [...P.comments.values()].sort((a, b) => tsMs(a.ts) - tsMs(b.ts));
   const here = list.filter((c) => c.fid === P.active);
+  const picture = F?.binary && !F.largeText && isImageName(F.name);
   const elsewhere = list.filter((c) => c.fid !== P.active && !c.resolved);
   const showResolved = P.showResolved;
   const card = (c) => `
     <div class="cmt ${c.resolved ? 'resolved' : ''} ${c.id === P.activeComment ? 'active' : ''}" data-cid="${c.id}">
       <div class="cmt-head"><span class="dot" style="background:${esc(c.color)}"></span><b>${esc(c.name)}</b><span class="muted small">${timeAgo(tsMs(c.ts))}</span></div>
+      ${c.pic && picture && c.pic !== F.hash ? '<div class="muted small">About an earlier version of this picture</div>' : ''}
       ${c.quote ? `<div class="quote">${esc(c.quote.length > 120 ? `${c.quote.slice(0, 120)}…` : c.quote)}</div>` : ''}
       <div class="cmt-text">${esc(c.text)}</div>
       ${(c.replies || []).map((r) => `<div class="reply"><b>${esc(r.name)}</b> <span class="muted small">${timeAgo(r.ts)}</span><div>${esc(r.text)}</div></div>`).join('')}
@@ -3375,7 +3515,11 @@ function renderComments(body) {
       <textarea class="cmt-input" rows="3" placeholder="Select text in the editor, then write a comment. Type @ to mention someone."></textarea>
       <div class="row end"><button class="primary" id="cmt-add">Comment on selection</button></div>
     </div>` : ''}
-    ${here.filter((c) => !c.resolved).map(card).join('') || emptyHtml('comment', 'No open comments in this file', P.canComment ? 'Select some text in the editor, write above and press Comment on selection.' : '')}
+    ${picture && P.canComment ? `<div class="new-cmt">
+      <textarea class="cmt-input" rows="3" placeholder="Write a comment about this picture. Type @ to mention someone."></textarea>
+      <div class="row end"><button class="primary" id="cmt-add">Comment on this picture</button></div>
+    </div>` : ''}
+    ${here.filter((c) => !c.resolved).map(card).join('') || emptyHtml('comment', 'No open comments in this file', P.canComment && !F?.binary ? 'Select some text in the editor, write above and press Comment on selection.' : '')}
     ${elsewhere.length ? `<p class="muted small">Open comments in other files: ${[...new Set(elsewhere.map((c) => P.files.get(c.fid)?.name).filter(Boolean))].map((n) => esc(n)).join(', ')}</p>` : ''}
     <label class="chk small toggle-row"><span>Show resolved comments</span><input type="checkbox" class="toggle" id="show-resolved" ${showResolved ? 'checked' : ''}></label>
     ${showResolved ? here.filter((c) => c.resolved).map(card).join('') : ''}`;
@@ -3415,6 +3559,16 @@ function renderComments(body) {
 async function addComment() {
   const F = P.files.get(P.active);
   const text = $('#side-body .cmt-input').value.trim();
+  if (F?.binary) {
+    if (!text) return toast('Write your comment first.');
+    try {
+      const ref = doc(commentsCol(P.pid));
+      await setDoc(ref, { fid: F.fid, pic: F.hash || '', ...(F.fig ? { fig: F.fig } : {}), text, by: user.uid, byEmail: myEmail(), name: P.me.name, color: P.me.color, ts: serverTimestamp(), resolved: false, replies: [] });
+      $('#side-body .cmt-input').value = '';
+      notify(ref.id, 'comment', text);
+    } catch (e) { toast(niceError(e)); }
+    return;
+  }
   if (!P.view || !F?.ydoc) return;
   const sel = P.view.state.selection.main;
   if (sel.empty) return toast('First select the text you want to comment on.');

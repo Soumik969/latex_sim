@@ -13,6 +13,7 @@ A free, collaborative LaTeX editor for your team, hosted on **GitHub Pages**: ht
 - **Folding**: fold sections and `\begin…\end` environments from the gutter, or fold everything from `Ctrl+P` → `>fold`.
 - **Autocomplete**: `\cite{` suggests keys from your `.bib` files, `\ref{` suggests labels, `\begin{` inserts whole environments (figure, table, align, …), plus about 150 commands, your own `\newcommand`s, file names and images.
 - **Paste or drop an image** straight into the editor: it's uploaded to `figures/` and a figure block is inserted.
+- **From my figures**: take plots from figkeep, a program that keeps your Python figures on your own computer. The PDF goes into `figures/`; when you make the plot again, the file is marked and one click brings the new version under the same name.
 - **Save status** at the top ("Saved", "Saving…", "Offline: changes are kept on this device").
 - Spell check, **grammar check** (LanguageTool), word count, dark mode, **choice of editor font** and size, **Vim** keybindings, find & replace.
 - Works on **phones**: one pane at a time (Files · Editor · PDF).
@@ -26,6 +27,7 @@ A free, collaborative LaTeX editor for your team, hosted on **GitHub Pages**: ht
 
 **Reviewing**
 - **Comments** on selected text, with replies and resolve.
+- **Comments on pictures**: open a picture and press *Comments*. A comment remembers which version of the picture it is about.
 - **Track changes**: when switched on, edits become suggestions that others **accept or reject**.
 - **History**: automatic versions every 10 minutes while editing, plus named versions. Compare with the current file and restore.
 - **Chat** per project.
