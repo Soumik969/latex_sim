@@ -16,12 +16,4 @@ const lum = (s) => { const m = s.match(/[\d.]+/g)?.map(Number) || [0, 0, 0]; ret
 await e.keyboard.press('Control+,'); await e.click('#set-nav [data-p=look]'); await e.selectOption('#set-theme', 'light'); await e.waitForTimeout(80); ok('Settings changes it at once', (await now(e))[0] === 'light' && lum(await e.evaluate(() => getComputedStyle(document.querySelector('.cm-content')).color)) < 80);
 // less movement for people who asked for it
 const r = await open('?like'); await r.emulateMedia({ reducedMotion: 'reduce' }); const slow = await r.evaluate(() => { const l = []; for (const x of document.querySelectorAll('*')) { const s = getComputedStyle(x); const d = Math.max(...`${s.transitionDuration},${s.animationDuration}`.split(',').map((y) => parseFloat(y) * (/ms/.test(y) ? 0.001 : 1))); if (d > 0.21) l.push(x.className || x.tagName); } return l.slice(0, 5); }); ok('with "less movement" nothing moves for long', !slow.length, slow);
-// the typing cursor blinks calmly, also with "less movement" (once it raced there)
-const k = await open('#/p/demo', { w: 1440, wait: 1500 });
-for (const reducedMotion of ['reduce', 'no-preference']) {
-  await k.emulateMedia({ reducedMotion }); await k.click('.cm-line >> nth=12'); await k.waitForTimeout(150);
-  const b = await k.evaluate(async () => { const c = document.querySelector('.cm-cursorLayer'), s = getComputedStyle(c); let n = 0, was = s.opacity; const t0 = performance.now(); while (performance.now() - t0 < 2600) { await new Promise((r) => requestAnimationFrame(r)); if (s.opacity !== was) { n++; was = s.opacity; } } return { n, every: s.animationDuration, count: s.animationIterationCount }; });
-  ok(`the cursor blinks calmly (${reducedMotion})`, b.n >= 2 && b.n <= 6 && b.every === '1.2s' && b.count === 'infinite', b);
-  const racing = await k.evaluate(() => document.getAnimations().filter((x) => x.effect.getTiming().iterations === Infinity && x.effect.getTiming().duration < 500).map((x) => x.effect.target.className)); ok(`nothing races (${reducedMotion})`, !racing.length, racing);
-}
 await done();

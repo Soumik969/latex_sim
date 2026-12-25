@@ -666,12 +666,7 @@ button.card, .card[data-go] { display: block; width: 100%; cursor: default; } .c
   :root { --ink2: #424245; --ink3: #6e6e73; --line: rgba(0, 0, 0, .3); --line2: rgba(0, 0, 0, .5); --blue: #0055b3; --link: #004a99; }
   [data-theme="dark"] { --ink2: #d2d2d7; --ink3: #a1a1a6; --line: rgba(255, 255, 255, .34); --line2: rgba(255, 255, 255, .5); --link: #9bcbff; }
 }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: 1ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
-  /* what goes on and on would race when its time is cut short, so these keep their calm pace */
-  .cm-cursorLayer, .cm-vimCursorLayer { animation-duration: 1.2s !important; animation-iteration-count: infinite !important; }
-  .btn.busy::before { animation-duration: 1.6s !important; animation-iteration-count: infinite !important; }
-}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0s !important; transition-duration: 1ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; } .btn.busy::before { animation-duration: 1.6s !important; } }
 @media (prefers-reduced-transparency: reduce) { :root, [data-theme] { --glass: var(--raised); --veil-page: var(--page); } }
 @media (forced-colors: active) { .btn, .ib, .seg button, .ftab, .card { border: 1px solid ButtonText; } .on, .active, .sel { outline: 2px solid Highlight; outline-offset: -2px; } input.sw { border: 1px solid ButtonText; } input.sw::after { background: ButtonText; } }
 @media print { body > :not(#view-editor), .side, .tb, .srcp, .float, .good { display: none !important; } .view, .edmain, .pdfp, .scr, .panes { position: static !important; display: block !important; height: auto !important; overflow: visible !important; padding: 0 !important; background: none !important; } body { overflow: visible; } .pdf-page { box-shadow: none; margin: 0; break-after: page; } }
