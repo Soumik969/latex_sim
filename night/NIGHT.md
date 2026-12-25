@@ -81,8 +81,8 @@ accounts and projects). **Today's site must not change until the owner says swit
 - **How much:** one large piece (L) per run, or up to two small or medium ones (S, M). Then stop, even if time is left: the owner looks at the
   preview in between. If the line `Redesign:` above the table says `pause`, do no R rows at all.
 - **Where:** on the branch `claude/redesign`, never on main (the sentence "commit, git push origin main" in your task is about the numbered
-  rows). `node night/redesign/preview.mjs open` prepares the branch and a second copy of main outside this folder; from then on edit
-  `QUEUE.md` and the report only in that second copy. `preview.mjs publish` copies the finished site into `next/` on main and refuses to touch
+  rows). `node night/redesign/preview.mjs open` prepares the branch and a second copy of main in the folder `.main`; from then on edit
+  `QUEUE.md` and the report only there (`.main/night/…`). `preview.mjs publish` copies the finished site into `next/` on main and refuses to touch
   anything else. `preview.mjs check` replaces `livecheck.mjs`. Both fail if the new design turns up at today's address; then revert that
   push at once.
 - **Large pieces take long.** Set the row to `building <date>` when you start. After every step that works: commit and push the branch and write a line
