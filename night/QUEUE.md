@@ -14,7 +14,9 @@ Reorder, add or remove lines whenever you like.
 
 ## The redesign (preview only, see "Redesign items" in NIGHT.md)
 
-Redesign: go
+Redesign: pause
+
+(The owner wants it finished at once, so it is being built in a day session since 2026-12-25. Night runs leave the R rows alone.)
 
 | # | Status | Piece | Size | What the owner will see |
 |---|--------|-------|------|-------------------------|
