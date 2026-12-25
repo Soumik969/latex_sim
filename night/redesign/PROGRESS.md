@@ -31,6 +31,8 @@ The next run reads this first. Keep it short and true: what works, what is half 
   their own duration in that rule now, and `theme.mjs` counts the blinks.
 - 2026-12-25, live: nothing waits for the answer of the server any more where the browser keeps the change anyway (`soon` in `src/base.js`): Trash and its
   Undo, a new file, resolving a comment, replacing everywhere. `slowline.mjs` tests a slow line, no connection, and a server that says no.
+- 2026-12-25: `server/server.js` ends LaTeX when the browser hangs up (Stop, or a closed page) and puts LaTeX's notes back as they were. `serverstop.mjs` tests it
+  with real LaTeX. It works once the owner has installed it: on the server and in the compiler on their own computer.
 - 2026-12-25: the preview at `next/` becomes a small page that forwards to the real address after the switch (`forward.html`).
 
 ## KEEP.md, ticked

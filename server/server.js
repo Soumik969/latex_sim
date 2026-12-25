@@ -124,6 +124,38 @@ async function withLock(key, fn) {
   try { return await fn(); } finally { done(); if (locks.get(key) === p) locks.delete(key); }
 }
 
+// ---------- Stop ----------
+// When somebody presses Stop (or closes the page) the browser hangs up. LaTeX has to end then, too: otherwise the next
+// compile of the same project would wait until the one nobody wants any more is finished.
+function hangsUp(res) {
+  const c = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) c.abort(); });
+  return c.signal;
+}
+const stopped = () => httpError(499, 'Stopped');
+// LaTeX's own notes (.aux, .toc, ...) are half written when it is ended in the middle. They are kept in memory before a run
+// and put back after a stop, so that the next compile starts from good ones instead of from broken ones or from nothing.
+const NOTES_RE = /\.(aux|bbl|blg|fdb_latexmk|fls|out|toc|lof|lot|bcf|run\.xml|nav|snm|idx|ind|ilg)$/;
+const notesIn = async (dir, sources) => (await fsp.readdir(dir, { recursive: true }).catch(() => [])).filter((f) => NOTES_RE.test(f) && !sources[f.split(path.sep).join('/')]);
+async function keepNotes(dir, sources) {
+  const kept = new Map();
+  let size = 0;
+  for (const f of await notesIn(dir, sources)) {
+    const b = await fsp.readFile(path.join(dir, f)).catch(() => null);
+    if (!b) continue;
+    size += b.length;
+    if (size > 30e6) return null; // very large: after a stop the next compile simply starts from nothing
+    kept.set(f, b);
+  }
+  return kept;
+}
+async function putNotesBack(dir, sources, kept, base) {
+  for (const f of await notesIn(dir, sources)) if (!kept?.has(f)) await fsp.rm(path.join(dir, f), { force: true });
+  for (const [f, b] of kept || []) await fsp.writeFile(path.join(dir, f), b);
+  // the PDF may be cut off in the middle: without one, latexmk runs LaTeX again
+  for (const x of ['.pdf', '.xdv', '.synctex.gz', '.synctex(busy)', '.synctex']) await fsp.rm(path.join(dir, base + x), { force: true });
+}
+
 // ---------- Cached preamble (pdfLaTeX) ----------
 // Loading packages is often most of a compile. Once a project's preamble (everything before
 // \begin{document}) has stayed the same for two compiles, it is "dumped" into a format file with
@@ -282,7 +314,7 @@ async function convertImage(hash) {
   } finally { await fsp.rm(tmp, { recursive: true, force: true }); }
 }
 
-function run(cmd, args, cwd, timeout = TIMEOUT, onLine = null) {
+function run(cmd, args, cwd, timeout = TIMEOUT, onLine = null, signal = null) {
   return new Promise((resolve) => {
     const texEnv = {
       TEXMFOUTPUT: cwd,
@@ -310,15 +342,17 @@ function run(cmd, args, cwd, timeout = TIMEOUT, onLine = null) {
       if (part.length > 1e5) part = '';
     });
     child.stderr.on('data', add);
-    const timer = setTimeout(() => {
+    const kill = () => { // with everything it has started
       try {
         if (IS_WIN) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true });
         else process.kill(-child.pid, 'SIGKILL');
       } catch { /* gone */ }
-      out += '\n[compile timed out]\n';
-    }, timeout);
-    child.on('close', (code) => { clearTimeout(timer); resolve({ code, out }); });
-    child.on('error', (e) => { clearTimeout(timer); resolve({ code: -1, out: String(e) }); });
+    };
+    const timer = setTimeout(() => { kill(); out += '\n[compile timed out]\n'; }, timeout);
+    if (signal?.aborted) kill(); else signal?.addEventListener('abort', kill, { once: true });
+    const end = (r) => { clearTimeout(timer); signal?.removeEventListener('abort', kill); resolve(r); };
+    child.on('close', (code) => end({ code, out }));
+    child.on('error', (e) => end({ code: -1, out: String(e) }));
   });
 }
 
@@ -391,6 +425,7 @@ async function requireMember(user, pid) {
 }
 
 async function handleCompile(req, res) {
+  const signal = hangsUp(res);
   const user = await authUser(req);
   const hp = String(req.headers['x-project-id'] || '');
   if (!hp) throw httpError(400, 'Please reload the website (it is out of date)');
@@ -410,6 +445,7 @@ async function handleCompile(req, res) {
   let buildFmt = null;
   const slowImgs = [];
   const result = await withLock(dir, async () => {
+    if (signal.aborted) throw stopped(); // stopped while it waited for its turn
     await fsp.mkdir(dir, { recursive: true });
     // sync sources: write changed files, remove sources that were deleted from the project
     const manPath = path.join(dir, '.sources.json');
@@ -474,7 +510,8 @@ async function handleCompile(req, res) {
     const latexmk = async (withFmt, force = false) => {
       steps = []; cur = null;
       const r = await run('latexmk', ['-norc', ENGINES[engine], '-f', ...(force ? ['-g'] : []), '-interaction=nonstopmode', '-file-line-error', '-synctex=1', '-bibtex-cond',
-        ...(withFmt ? [`-pdflatex=pdflatex -fmt=${withFmt} %O %S`] : []), m.main], dir, TIMEOUT, onLine);
+        ...(withFmt ? [`-pdflatex=pdflatex -fmt=${withFmt} %O %S`] : []), m.main], dir, TIMEOUT, onLine, signal);
+      if (signal.aborted) throw stopped();
       if (cur) cur.s = (Date.now() - cur.t) / 1000;
       return r;
     };
@@ -482,11 +519,13 @@ async function handleCompile(req, res) {
     const mtime = () => fsp.stat(pdf).then((x) => x.mtimeMs, () => 0);
     const before = await mtime();
     const produced = async (out) => { const after = await mtime(); return !!after && (after !== before || /All targets .* (are )?up-to-date/i.test(out)); };
+    const notes = await keepNotes(dir, now);
     await slot();
     const t0 = Date.now();
     let r;
     let ok;
     try {
+      if (signal.aborted) throw stopped();
       r = await latexmk(useFmt);
       ok = await produced(r.out);
       if (useFmt && !ok) { // the cached preamble didn't work for this document: never use it again
@@ -497,6 +536,9 @@ async function handleCompile(req, res) {
         r = await latexmk(null, true); // -g: latexmk would otherwise skip a rule that just failed
         ok = await produced(r.out);
       }
+    } catch (e) {
+      if (signal.aborted) await putNotesBack(dir, now, notes, base);
+      throw e;
     } finally { release(); }
     const log = await fsp.readFile(path.join(dir, `${base}.log`), 'latin1').catch(() => r.out);
     // how many times LaTeX ran, and which files made latexmk run it again

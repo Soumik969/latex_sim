@@ -126,6 +126,8 @@ The same email setup also sends **@mention** emails (to members mentioned in a c
 | `MAIL_FROM` | `SMTP_USER` | Sender address shown in emails |
 
 ## Updating
+*New on 25 December 2026:* **Stop** on the website also ends LaTeX here, so the next compile starts at once instead of waiting for the old one. With an older version Stop only gives the button back.
+
 
 Cloud Run: run the `gcloud run deploy …` command again after `git pull`.
 Docker: `git pull && sudo DOMAIN=… docker compose up -d --build`.
