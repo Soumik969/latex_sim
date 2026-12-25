@@ -65,9 +65,9 @@ ok('the row says so', /Just now\s+You/.test(await row('Thermal').locator('.when'
 const q = await open('?projects=200', { h: 700 });
 ok('200 projects', await q.locator('.proj-card').count() === 200);
 await q.evaluate(() => { document.querySelector('#dash-main').scrollTop = 3000; }); await q.waitForTimeout(150);
-await q.locator('.proj-card .nm').nth(60).focus(); const s0 = await q.evaluate(() => document.querySelector('#dash-main').scrollTop);
+await q.locator('.proj-card .nm').nth(60).focus(); const s0 = await q.evaluate(() => document.querySelector('[data-pid=n60]').getBoundingClientRect().top);
 await q.evaluate(() => window.__put('projects/n61', { name: 'Changed by somebody' })); await q.waitForTimeout(120);
-ok('nothing jumps when somebody else changes a project', near(await q.evaluate(() => document.querySelector('#dash-main').scrollTop), s0) && await q.evaluate(() => document.activeElement.matches('.nm')) && (await q.locator('.proj-card .name').allTextContents()).includes('Changed by somebody'));
+ok('nothing jumps when somebody else changes a project', near(await q.evaluate(() => document.querySelector('[data-pid=n60]').getBoundingClientRect().top), s0) && await q.evaluate(() => document.activeElement.matches('.nm')) && (await q.locator('.proj-card .name').allTextContents()).includes('Changed by somebody'));
 ok('the head becomes small when you scroll', /small/.test(await q.getAttribute('#dash-head', 'class')) && near((await q.locator('#dash-head').boundingBox()).height, 52, 2));
 const one = await open('?projects=1'); ok('one project', await one.locator('.proj-card').count() === 1);
 const like = await open('?like', { w: 1440 }); ok('12 projects fit without scrolling', await like.evaluate(() => [...document.querySelectorAll('.proj-card')].filter((x) => x.getBoundingClientRect().bottom <= innerHeight).length) === 12);
