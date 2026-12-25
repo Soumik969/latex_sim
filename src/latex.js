@@ -117,20 +117,24 @@ export function explainError(msg) {
   return '';
 }
 
-// How many letters have to change to make one word of the other (small words only, so it is quick)
+// How many letters have to change to make one word of the other (small words only, so it is quick).
+// Two letters in the wrong order are the most common mistake of all: they count a little less than one letter
 function distance(a, b) {
   if (Math.abs(a.length - b.length) > 2) return 9;
-  let row = [...Array(b.length + 1).keys()];
+  let before = [], row = [...Array(b.length + 1).keys()];
   for (let i = 1; i <= a.length; i++) {
     const next = [i];
-    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    row = next;
+    for (let j = 1; j <= b.length; j++) {
+      next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) next[j] = Math.min(next[j], before[j - 2] + 0.9);
+    }
+    before = row; row = next;
   }
   return row[b.length];
 }
-/** The command somebody probably meant: one letter off, or two in a long name. */
+/** The command somebody probably meant: one letter off, or two in a long name. Nothing for a name that exists: then a package is missing. */
 export function closest(name, known) {
-  if (name.length < 2) return '';
+  if (name.length < 2 || known.includes(name)) return '';
   let best = '', d = name.length > 5 ? 3 : 2;
   for (const k of known) { const x = distance(name, k); if (x > 0 && x < d) { d = x; best = k; } }
   return best;

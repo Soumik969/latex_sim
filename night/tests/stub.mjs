@@ -30,7 +30,7 @@ export const signOut = async () => { enter(null); };
 export class Bytes { constructor(b) { this.b = b; } static fromUint8Array(b) { return new Bytes(b); } toUint8Array() { return this.b; } }
 const time = (ms) => ({ toMillis: () => ms, toDate: () => new Date(ms), __t: ms });
 const T = (min) => time(Date.now() - min * 60e3);
-const mk = (s) => { const d = new Y.Doc(); d.getText('t').insert(0, s); return d; };
+const mk = (s) => { const d = new Y.Doc(); d.clientID = 7; d.getText('t').insert(0, s); return d; }; // the same start in every page of a room
 const yd = mk(SRC), yt = yd.getText('t'), up = (d) => ({ u: new Bytes(Y.encodeStateAsUpdate(d)), t: T(0) });
 const rel = (s, end) => { const i = SRC.indexOf(s) + (end ? s.length : 0); return Bytes.fromUint8Array(Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(yt, i, end ? -1 : 0))); };
 const N = PEOPLE.nair[1], O = PEOPLE.okafor[1], L = PEOPLE.brandt[1], I = 's.ito@example.edu', D = 'k.day@example.edu', idOf = (e) => Object.values(PEOPLE).find((x) => x[1] === e)?.[0] || 'x';

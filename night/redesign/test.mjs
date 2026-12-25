@@ -1,6 +1,7 @@
 // Runs every automatic test at once and says which ones failed.
 //   node night/redesign/test.mjs             all tests (builds the test site first)
 //   node night/redesign/test.mjs tags find   only these
+//   node night/redesign/test.mjs --once tags find   while working: each runs once, what failed is shown at once
 // A piece that adds a test adds its name to TESTS. Nothing may be published while one of them fails.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -10,7 +11,7 @@ import { pool } from './site.mjs';
 
 const T = fileURLToPath(new URL('../tests/', import.meta.url));
 const TESTS = ['tpl', 'pwa', 'dashtest', 'figures', 'insert', 'projver', 'tags', 'mix', 'trash', 'find', 'mathprev', 'symbols', 'errs', 'keep', 'nextpage', 'previewsafe']; // the slowest first
-const only = process.argv.slice(2), list = (only.length ? only : TESTS).filter((n) => existsSync(`${T}${n}.mjs`) || console.log(`not here: ${n}.mjs (some tests exist only on the branch claude/redesign)`));
+const once = process.argv.includes('--once'), only = process.argv.slice(2).filter((a) => a !== '--once'), list = (only.length ? only : TESTS).filter((n) => existsSync(`${T}${n}.mjs`) || console.log(`not here: ${n}.mjs (some tests exist only on the branch claude/redesign)`));
 const run = (f) => new Promise((done) => {
   const c = spawn(process.execPath, [f], { cwd: T }); let out = '';
   c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { out += d; });
@@ -28,8 +29,9 @@ const good = (n, r) => r.code === 0 && (n === 'mix' ? /with the fix: .*no errors
 const again = [];
 await pool(list.map((n) => async () => {
   const s = Date.now(), r = await run(`${n}.mjs`), ok = good(n, r);
-  if (!ok) again.push([n, r]);
+  if (!ok && !once) again.push([n, r]);
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${n} (${Math.round((Date.now() - s) / 1000)} s)`);
+  if (!ok && once) { bad.push(n); console.log(r.out.split('\n').filter((l) => !/^ok\b/.test(l) && !/^\s*$|\[2m\s+-/.test(l)).slice(0, 14).map((l) => `     ${l.slice(0, 400)}`).join('\n')); }
 }), Math.max(2, Math.min(4, Math.floor(availableParallelism() / 2))));
 // many browsers at once can make a slow machine miss a moment: what failed runs once more, alone, and that result counts
 for (const [n, first] of again) {

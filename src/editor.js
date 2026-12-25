@@ -1077,6 +1077,7 @@ async function uploadFiles(list, folder) {
       if (isTextName(name) && file.size <= LARGE_TEXT) {
         const text = await file.text();
         if (existing?.ytext) {
+          if (existing.ytext.toString() !== text) await saveVersion(existing, 'Before upload').catch(() => {});
           existing.ydoc.transact(() => { existing.ytext.delete(0, existing.ytext.length); existing.ytext.insert(0, text); }, 'upload');
         } else if (!existing) {
           const r = doc(filesCol(pid)), b = writeBatch(db);
@@ -1372,15 +1373,15 @@ async function buildCompileParts(scale = 1) {
 }
 if (emulators) { window.__buildCompileParts = buildCompileParts; window.__P = () => P; }
 
-let job = null; // the compile that is running: { ctl, mode, quiet, t0, phase, again, can (it can be stopped) }
+let job = null; // the compile that is running: { p (its project), ctl, mode, quiet, t0, phase, again, can (it can be stopped) }
 const seconds = (ms) => (Math.max(0, ms) / 1000).toFixed(1);
 function phase(text) { if (job) { job.phase = text; tickCC(); } }
 /** mode: 'view', 'download' (always with all pictures) or 'log'. quiet: it was not asked for by hand, so nothing on the screen changes place. */
 async function compile(mode = 'view', { quiet = false } = {}) {
   if (!P || !P.files.size) return;
   if ([...P.files.values()].some((F) => !F.loaded)) return toast('The files are still loading. Try again in a second.');
-  if (job) { if (mode === 'view') job.again = { quiet }; return; }
-  const p = P, j = job = { ctl: new AbortController(), mode, quiet, t0: performance.now(), phase: 'Sending files', again: null, can: true, stopped: false };
+  if (job?.p === P) { if (mode === 'view') job.again = { quiet }; return; }
+  const p = P, j = job = { p, ctl: new AbortController(), mode, quiet, t0: performance.now(), phase: 'Sending files', again: null, can: true, stopped: false };
   j.tick = setInterval(tickCC, 100);
   const pale = setTimeout(() => { if (job === j && mode === 'view') pdfPane.classList.add('old'); }, 250);
   renderCC();
@@ -1393,6 +1394,7 @@ async function compile(mode = 'view', { quiet = false } = {}) {
   }
   clearInterval(j.tick);
   clearTimeout(pale);
+  if (job !== j) return; // another project was opened and compiles by now
   pdfPane.classList.remove('old');
   job = null;
   if (P !== p) return;
@@ -2175,7 +2177,7 @@ function openSymbols() {
   if (!P.view) return toast('Open a text file first, then insert a symbol.');
   sym.sel = 0; $('#sym-q').value = '';
   renderSymbols();
-  openPop(symBox, isPhone() ? $('#btn-menu') : $('#btn-symbols'), { align: 'right', focus: '#sym-q', onClose: () => { if (!isPhone()) setTimeout(() => { if (P?.view && (document.activeElement === document.body || symBox.contains(document.activeElement))) P.view.focus(); }, 0); } });
+  openPop(symBox, isPhone() ? $('#btn-menu') : $('#btn-symbols'), { align: 'right', focus: '#sym-q', back: () => P?.view?.focus() });
 }
 function insertSymbol(s) {
   const v = P?.view;
@@ -2193,8 +2195,8 @@ $('#sym-q').addEventListener('keydown', (e) => {
 });
 symBox.addEventListener('mousedown', (e) => { if (!e.target.closest('input')) e.preventDefault(); }); // the search keeps the focus
 $('#sym-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-g]'); if (b) { $('#sym-q').value = ''; sym.group = b.dataset.g; sym.sel = 0; renderSymbols(); } });
-$('#sym-grid').addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) { sym.sel = +b.dataset.i; insertSymbol(sym.list[sym.sel]); renderSymbols(); if (isPhone()) closePop(); } });
-$('#sym-grid').addEventListener('mouseover', (e) => { const b = e.target.closest('[data-i]'); if (b && +b.dataset.i !== sym.sel) { $('#sym-grid .sel')?.classList.remove('sel'); b.classList.add('sel'); sym.sel = +b.dataset.i; symInfo(); } });
+$('#sym-grid').addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) { sym.sel = +b.dataset.i; insertSymbol(sym.list[sym.sel]); renderSymbols(); if (isPhone()) closePop(true); } });
+$('#sym-grid').addEventListener('mousemove', (e) => { const b = e.target.closest('[data-i]'); if (b && +b.dataset.i !== sym.sel) { $('#sym-grid .sel')?.classList.remove('sel'); b.classList.add('sel'); sym.sel = +b.dataset.i; symInfo(); } });
 
 // ---------- Figure and table ----------
 const ins = { kind: 'figure', cells: [], labelEdited: false, shown: 0 };
@@ -3389,7 +3391,7 @@ async function addPeople() {
   const raw = shareIn.value.split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean), bad = raw.filter((e) => !EMAIL_RE.test(e));
   const emails = [...new Set(raw.filter((e) => EMAIL_RE.test(e)))].filter((e) => !P.meta.members.includes(e)), msg = $('#invite-msg'), btn = $('#btn-add-members'), p = P;
   const say = (html, byHand = false) => { msg.innerHTML = html; $('#invite-actions').classList.remove('hidden'); $('#invite-manual').classList.toggle('hidden', !byHand); placePop(); };
-  if (!raw.length) return;
+  if (!raw.length || btn.classList.contains('busy')) return; // one invitation after the other, so that no answer is lost
   if (!emails.length) return say(esc(bad.length ? `${bad.join(', ')} ${bad.length === 1 ? 'is not an email address' : 'are not email addresses'}.` : 'They are in this project already.'));
   const role = $('#share-role').value;
   btn.classList.add('busy');

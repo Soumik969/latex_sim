@@ -151,7 +151,7 @@ export function closePop(focus = false) {
   p.e.classList.add('hidden'); p.e.classList.remove('low'); p.veil?.remove(); p.watch?.disconnect();
   p.anchor?.classList?.remove('menuopen'); p.anchor?.removeAttribute?.('aria-expanded');
   p.onClose?.();
-  if (focus && p.e.contains(document.activeElement) !== false) p.anchor?.focus?.({ preventScroll: true });
+  if (focus) { if (p.back) p.back(); else p.anchor?.focus?.({ preventScroll: true }); }
   leave();
 }
 export function placePop() {
@@ -161,10 +161,10 @@ export function placePop() {
   place(pop.e, r, { align: pop.align, gap: pop.gap });
 }
 /** Shows a small window of the page (an element with class pop) at a button, or at the place rect() gives. Pressing the button again closes it. */
-export function openPop(e, anchor, { align = 'right', gap = 7, rect = null, focus = null, onClose = null } = {}) {
+export function openPop(e, anchor, { align = 'right', gap = 7, rect = null, focus = null, back = null, onClose = null } = {}) {
   if (pop?.e === e && !rect) { closePop(true); return false; }
   closePop(); closeMenu(); hideTip();
-  pop = { e, anchor, align, gap, rect, onClose };
+  pop = { e, anchor, align, gap, rect, back, onClose }; // back: puts the focus somewhere else than on the button afterwards
   if (!$('.grab', e)) e.insertAdjacentHTML('afterbegin', '<i class="grab"></i>');
   e.classList.remove('hidden');
   anchor?.classList?.add('menuopen'); anchor?.setAttribute?.('aria-expanded', 'true');
