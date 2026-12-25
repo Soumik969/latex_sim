@@ -72,6 +72,9 @@ const CMDS = [
   ['si', 'si{${}}', 'Unit (siunitx)'], ['SI', 'SI{${1}}{${}}', 'Number + unit (siunitx)'], ['num', 'num{${}}', 'Number (siunitx)'],
 ];
 
+/** The names of all commands we know, without the backslash */
+export const COMMANDS = CMDS.map(([n]) => n).filter((n) => /^[A-Za-z]+$/.test(n));
+
 const options = (labels, kind) => labels.map((x) => (typeof x === 'string' ? { label: x, type: kind } : { type: kind, ...x }));
 
 // view-independent helpers to read project content

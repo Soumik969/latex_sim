@@ -24,6 +24,7 @@ export async function start() {
     const p = await c.newPage();
     p.on('pageerror', (e) => notes.push(`page error on ${path}: ${e.message}`));
     p.on('dialog', (d) => { notes.push(`browser box: ${d.message().slice(0, 70)}`); d.dismiss(); });
+    if (/[?&]like/.test(path)) await p.addInitScript((t) => { window.__thumbs = t; }, JSON.parse(readFileSync(join(HERE, 'thumbs.json'), 'utf8')));
     if (dark) await p.addInitScript(() => { const s = JSON.parse(localStorage.getItem('tt-settings') || '{}'); if (!s.theme) localStorage.setItem('tt-settings', JSON.stringify({ ...s, theme: 'dark' })); });
     // the same picture every time: a fixed clock, no compile server, no blinking cursor
     await p.clock.setFixedTime(new Date('2026-12-25T10:00:00'));

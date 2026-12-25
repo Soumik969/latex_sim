@@ -116,3 +116,63 @@ export function explainError(msg) {
   for (const [re, help] of HELP) if (re.test(msg)) return help;
   return '';
 }
+
+// How many letters have to change to make one word of the other (small words only, so it is quick)
+function distance(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 9;
+  let row = [...Array(b.length + 1).keys()];
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+/** The command somebody probably meant: one letter off, or two in a long name. */
+export function closest(name, known) {
+  if (name.length < 2) return '';
+  let best = '', d = name.length > 5 ? 3 : 2;
+  for (const k of known) { const x = distance(name, k); if (x > 0 && x < d) { d = x; best = k; } }
+  return best;
+}
+const IN_WORDS = [
+  [/File [`']([^']+)' not found/, (m) => `The file \`${m[1]}\` is missing`],
+  [/Environment (\S+) undefined/, (m) => `There is no environment \`${m[1]}\``],
+  [/\\begin\{([^}]*)\} on input line (\d+) ended by \\end\{([^}]*)\}/, (m) => `\`\\begin{${m[1]}}\` is closed by \`\\end{${m[3]}}\``],
+  [/Missing \$ inserted/, () => 'Maths outside of dollar signs'],
+  [/Missing [}{] inserted|Extra \}, or forgotten|Too many \}'s/, () => 'The braces do not match'],
+  [/Runaway argument|Paragraph ended before|File ended while scanning/, () => 'A brace is opened but never closed'],
+  [/Misplaced alignment tab character &/, () => 'An `&` stands where it is not allowed'],
+  [/Extra alignment tab/, () => 'This table row has too many columns'],
+  [/Missing \\begin\{document\}/, () => 'There is text before `\\begin{document}`'],
+  [/Double (superscript|subscript)/, (m) => `Two ${m[1]}s in a row`],
+  [/Unicode character (\S+)/, (m) => `LaTeX cannot print the character ${m[1]}`],
+  [/Command (\\\S+) already defined/, (m) => `\`${m[1]}\` exists already`],
+  [/Option clash for package (\S+?)\.?$/, (m) => `The package ${m[1]} is loaded twice`],
+  [/Can be used only in preamble/, () => 'This command belongs above `\\begin{document}`'],
+  [/Undefined control sequence/, () => 'LaTeX does not know a command here'],
+  [/Citation [`']([^']+)'.*undefined/, (m) => `\`${m[1]}\` is not in your .bib files`],
+  [/Reference [`']([^']+)'.*undefined/, (m) => `Nothing has the label \`${m[1]}\``],
+  [/There were undefined references/, () => 'Some references point to nothing'],
+  [/There were undefined citations/, () => 'Some citations are not in your .bib files'],
+  [/Label [`']([^']+)' multiply defined/, (m) => `The label \`${m[1]}\` is used twice`],
+  [/Label\(s\) may have changed/, () => 'References need one more compile'],
+  [/Overfull \\hbox \(([\d.]+)pt too wide\)/, (m) => `A line is ${Math.max(1, Math.round(+m[1]))} pt too wide`],
+  [/Overfull \\vbox \(([\d.]+)pt too high\)/, (m) => `A page is ${Math.max(1, Math.round(+m[1]))} pt too full`],
+  [/Underfull \\hbox/, () => 'A line has wide gaps'],
+  [/Underfull \\vbox/, () => 'A page has wide gaps'],
+];
+/** One entry of the log in plain words: { title, help }. Words between backticks are code. known: the commands we know, for "Did you mean". */
+export function inWords(e, known = []) {
+  const help = explainError(e.msg);
+  if (/Undefined control sequence/.test(e.msg)) {
+    const cmd = [...(e.ctx || '').matchAll(/\\([A-Za-z@]+)/g)].at(-1)?.[1];
+    if (cmd) {
+      const meant = closest(cmd, known);
+      return { title: `LaTeX does not know \`\\${cmd}\``, help: meant ? `Check the spelling. Did you mean \`\\${meant}\`?` : 'Check the spelling, or load the package that brings this command.' };
+    }
+  }
+  for (const [re, say] of IN_WORDS) { const m = e.msg.match(re); if (m) return { title: say(m), help }; }
+  const short = e.msg.replace(/^LaTeX (Font )?(Error|Warning): */, '').replace(/^(Package|Class) (\S+) (Error|Warning): */, '$2: ').replace(/ on input line \d+\.?$/, '');
+  return { title: short.length > 110 ? `${short.slice(0, 108)}…` : short, help };
+}

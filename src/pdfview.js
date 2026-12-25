@@ -10,6 +10,22 @@ async function lib() {
   return pdfjs;
 }
 
+/** Page 1 of a PDF, drawn into a canvas of this width. */
+export async function drawFirst(doc, width) {
+  const page = await doc.getPage(1), v = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: width / v.width });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(vp.width);
+  canvas.height = Math.round(vp.height);
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp, canvas }).promise;
+  return canvas;
+}
+/** The first page of a PDF file as a canvas, for small pictures of figures. */
+export async function firstPage(data, width) {
+  const { getDocument } = await lib(), task = getDocument({ data });
+  try { return await drawFirst(await task.promise, width); } finally { task.destroy(); }
+}
+
+const FIT = 980; // "Fit" fills the pane, but on a very wide screen a page does not get wider than this
 export class PdfView {
   constructor(container, onPage) {
     this.el = container;
@@ -30,7 +46,8 @@ export class PdfView {
     // while selecting, stretch the text layer's end marker so the selection doesn't jump (as the pdf.js viewer does)
     this.el.addEventListener('mousedown', (e) => e.target.closest?.('.textLayer')?.classList.add('selecting'));
     document.addEventListener('mouseup', () => this.el.querySelectorAll('.textLayer.selecting').forEach((t) => t.classList.remove('selecting')));
-    new ResizeObserver(() => { if (this.doc && Math.abs(this.el.clientWidth - this.lastWidth) > 30) this.layout(); }).observe(this.el);
+    let later;
+    new ResizeObserver(() => { clearTimeout(later); later = setTimeout(() => { if (this.doc && this.el.clientWidth && Math.abs(this.el.clientWidth - this.lastWidth) > 2) this.layout(); }, 60); }).observe(this.el);
   }
 
   async show(data) {
@@ -56,7 +73,8 @@ export class PdfView {
     const ratio = this.el.scrollHeight ? this.el.scrollTop / this.el.scrollHeight : 0;
     this.el.innerHTML = '';
     this.observer.disconnect();
-    const avail = Math.max(200, this.el.clientWidth - 24);
+    const pad = getComputedStyle(this.el);
+    const avail = Math.min(FIT, Math.max(200, this.el.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight)));
     this.sizes.forEach(([w, h], i) => {
       const scale = (avail / w) * this.zoom;
       const div = document.createElement('div');
@@ -169,8 +187,26 @@ export class PdfView {
     setTimeout(() => mark.remove(), 2500);
   }
 
+  /** Scrolls to the top of a page (1 is the first). */
+  goTo(n) {
+    const div = this.el.children[Math.max(1, Math.min(this.doc?.numPages || 1, n)) - 1];
+    if (div) this.el.scrollTo({ top: div.offsetTop - 14, behavior: 'smooth' });
+  }
+
+  /** A small picture of page 1 as a data address, at most about 8 KB, or '' when that does not work. */
+  async thumb() {
+    if (!this.doc) return '';
+    const c = await drawFirst(this.doc, 160);
+    for (const q of [0.6, 0.35]) {
+      let s = c.toDataURL('image/webp', q);
+      if (!s.startsWith('data:image/webp')) s = c.toDataURL('image/jpeg', q); // Safari cannot write WebP
+      if (s.length < 11500) return s;
+    }
+    return '';
+  }
+
   setZoom(z) {
-    this.zoom = Math.min(4, Math.max(0.3, z));
+    this.zoom = Math.min(4, Math.max(0.3, Math.abs(z - 1) < 0.04 ? 1 : z));
     store.setItem('tt-zoom', String(this.zoom));
     if (this.doc) this.layout();
   }
