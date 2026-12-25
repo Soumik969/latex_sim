@@ -6,7 +6,7 @@ A free, collaborative LaTeX editor for your team, hosted on **GitHub Pages**: ht
 - Real-time editing together: everyone's changes merge live, with colored cursors and the faces of the people who are here.
 - Projects with **folders**, text files (`.tex`, `.bib`, `.sty`, `.cls`, …) and **images** (`.png`, `.jpg`, `.svg`, `.gif`, `.webp`, `.pdf`). Drag & drop files or whole folders.
 - **Templates**, shown as pages: Article, IEEE conference, Thesis, Slides, Poster, Lab report, Homework, CV, Letter, Blank.
-- **Projects page**: as a list or as small pages, with search, private tags, an archive, and a Trash that keeps everything for 30 days. **Upload a .zip** as a new project, and **download** one or several projects as `.zip`.
+- **Projects page**: as a list, as small pages, or as **covers to glide through** (each shows page 1 of its main file and makes it by itself when it is missing), with search, private tags, an archive, and a Trash that keeps everything for 30 days. **Upload a .zip** as a new project, and **download** one or several projects as `.zip`.
 - **Tabs** for open files, and a clickable **outline** of chapters and sections (across `\input`/`\include` files).
 - **One sidebar with six panels**: Files, Search, Issues, Review, History and Chat. Drag its edge or the edge of the PDF; hide the sidebar (`Ctrl+B`) or the PDF (`Ctrl+Alt+B`); the three buttons at the top right show the source, both, or the PDF. Your layout is remembered.
 - **Names are typed where they stand**, and things happen at once with **Undo** instead of a question. Only what cannot be undone asks first.
@@ -17,6 +17,7 @@ A free, collaborative LaTeX editor for your team, hosted on **GitHub Pages**: ht
 - **From my figures**: take plots from figkeep, a program that keeps your Python figures on your own computer. The PDF goes into `figures/`; when you make the plot again, the file is marked and one click brings the new version under the same name.
 - **Save status** at the top ("Saved", "Saving…", "Offline: changes are kept on this device").
 - Spell check, **grammar check** (LanguageTool), word count, light and dark (or like your computer), **choice of editor font** and size, **Vim** keybindings, find & replace.
+- **Glass**: sidebars, menus and small controls let a little shine through. Clear, Tinted or Solid, in the menu of your account.
 - Works in Chrome, Edge, Firefox and Safari, from versions of 2023 on. (Safari does not let websites use the compiler on your own computer; everything else works there.)
 - Works on **phones** and tablets: one view at a time (Files, Source, PDF), menus that come up from below, and a row of LaTeX keys above the keyboard.
 

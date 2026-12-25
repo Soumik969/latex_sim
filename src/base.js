@@ -36,7 +36,7 @@ export const safeName = (s) => s.replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '
 
 // ---------- Settings of this person in this browser ----------
 export const settings = {
-  theme: 'auto', fontSize: 13, font: '', customFont: '', spell: true, brackets: true, keys: 'default', auto: false, mathPreview: true,
+  theme: 'auto', glass: 'clear', fontSize: 13, font: '', customFont: '', spell: true, brackets: true, keys: 'default', auto: false, mathPreview: true,
   ...JSON.parse(store.getItem('tt-settings') || '{}'),
 };
 export const saveSettings = () => store.setItem('tt-settings', JSON.stringify(settings));
@@ -47,12 +47,16 @@ export const isDark = () => settings.theme === 'dark' || (settings.theme !== 'li
 const themed = new Set();
 export const whenThemeChanges = (f) => themed.add(f);
 export function applyTheme() {
+  document.documentElement.dataset.glass = ['tinted', 'solid'].includes(settings.glass) ? settings.glass : 'clear';
   document.documentElement.dataset.theme = isDark() ? 'dark' : 'light';
   $('meta[name=theme-color]').content = isDark() ? '#1c1c1e' : '#ffffff';
   themed.forEach((f) => f());
 }
 night.addEventListener('change', applyTheme);
 export function setTheme(t) { settings.theme = t; saveSettings(); applyTheme(); }
+/** How much shines through sidebars, menus and small controls. */
+export const GLASS = [['clear', 'Clear'], ['tinted', 'Tinted'], ['solid', 'Solid']];
+export function setGlass(g) { settings.glass = g; saveSettings(); applyTheme(); }
 
 // ---------- Firebase ----------
 const cfg = window.FIREBASE_CONFIG;

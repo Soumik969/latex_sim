@@ -39,6 +39,10 @@ The next run reads this first. Keep it short and true: what works, what is half 
   - Safari blocks `http://127.0.0.1` from the site, so the compiler on one's own computer cannot work there: the site says so.
   - An iPhone's keyboard lies over the page: the editor ends above it (`keyRow`). Tested with an imitated keyboard, not yet on a real phone.
   - These test builds never draw blur, and Playwright's Firefox cannot play a phone (`isMobile`).
+- 2026-12-25, wish of the owner ("this kinda filing and the glass effect", seen in their notes app): a third view of the projects, covers to glide through
+  (`src/glide.js`), and glass in three kinds (`data-glass` on `<html>`: clear, tinted, solid). No background pictures; the covers themselves glide behind
+  the floating glass sidebar. The cover is page 1 of the main file: small in the project (`thumb`), sharp in `files/<main file>/chunks/cover`
+  (`src/covers.js`), so no new database rules were needed. A project without one is compiled quietly from the covers view, one at a time.
 - 2026-12-25: `server/server.js` ends LaTeX when the browser hangs up (Stop, or a closed page) and puts LaTeX's notes back as they were. `serverstop.mjs` tests it
   with real LaTeX. It works once the owner has installed it: on the server and in the compiler on their own computer.
 - 2026-12-25: the preview at `next/` becomes a small page that forwards to the real address after the switch (`forward.html`).

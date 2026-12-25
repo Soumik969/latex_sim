@@ -11,7 +11,8 @@
     // light or dark is set before anything is drawn, so that a dark page never flashes white (the rest is in src/base.js)
     (function () {
       var s = null, next = /\/next\/(index\.html)?$/.test(location.pathname);
-      try { s = JSON.parse((next && localStorage.getItem('next-tt-settings')) || localStorage.getItem('tt-settings') || '{}').theme; } catch (e) { /* like the computer */ }
+      try { s = JSON.parse((next && localStorage.getItem('next-tt-settings')) || localStorage.getItem('tt-settings') || '{}'); } catch (e) { /* like the computer */ }
+      document.documentElement.dataset.glass = (s && s.glass) || 'clear'; s = s && s.theme;
       var dark = s === 'dark' || (s !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
       if (dark) document.querySelector('meta[name=theme-color]').content = '#1c1c1e';
@@ -20,9 +21,9 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=9dec9e2f">
-  <link rel="stylesheet" href="style.css?v=f12929b4">
+  <link rel="stylesheet" href="style.css?v=b028463f">
   <script src="firebase-config.js"></script>
-  <script type="module" src="dist/app.js?v=9325e3d5"></script>
+  <script type="module" src="dist/app.js?v=4d6d734c"></script>
 </head>
 <body class="ui">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="logo" viewBox="0 0 32 32"><path class="l1" d="M2.5 5H16v3.6h-2.6v14.8h2.8V26H6.6v-2.6h2.8V8.6H6l-.8 3.8H2.5z"/><path class="l2" d="M16 5h13.5v7.4h-2.7L26 8.6h-3.4v17.8h2.8V29h-9.6v-2.6h2.8V8.6H16z"/></symbol>
@@ -31,6 +32,7 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></symbol>
+    <symbol id="i-covers" viewBox="0 0 24 24"><rect x="6.5" y="3.5" width="11" height="17" rx="2"/><path d="M2.5 6v12M21.5 6v12"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/></symbol>
     <symbol id="i-updown" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
@@ -154,7 +156,7 @@
         <button type="button" id="dash-switch" class="dswitch" aria-haspopup="menu" aria-label="Choose another list"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button>
         <span class="grow"></span>
         <label class="find"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input id="dash-search" type="search" placeholder="Search projects" aria-label="Search projects" autocomplete="off" spellcheck="false" enterkeyhint="search"></label>
-        <div class="caps" id="dash-view" role="group" aria-label="View"><button type="button" class="ib" data-view="list" title="List"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg></button><hr><button type="button" class="ib" data-view="pages" title="Pages"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg></button></div>
+        <div class="caps" id="dash-view" role="group" aria-label="View"><button type="button" class="ib" data-view="list" title="List"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg></button><hr><button type="button" class="ib" data-view="pages" title="Pages"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg></button><hr><button type="button" class="ib" data-view="covers" title="Covers"><svg class="i" aria-hidden="true"><use href="#i-covers"/></svg></button></div>
         <button type="button" id="btn-new" class="btn go" title="Start a new project"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>New project</span></button>
         <button type="button" id="btn-me" class="me" title="Your account" aria-haspopup="menu"></button>
       </header>
@@ -162,6 +164,10 @@
       <p id="dash-note" class="note hidden"></p>
       <div id="dash-cols" class="cols" role="group" aria-label="Sort by"></div>
       <div id="project-list" role="list" aria-label="Projects"></div>
+      <div id="covers" class="covers hidden">
+        <div id="rail" class="arc" tabindex="0" role="group" aria-label="Projects, one beside the other"></div>
+        <div id="cover-bar" class="now"><div class="grow"><b class="name cut"></b><small class="sub"></small></div><button type="button" class="ib" data-menu title="More" aria-haspopup="menu"><svg class="i" aria-hidden="true"><use href="#i-dots"/></svg></button><button type="button" id="cover-open" class="btn go">Open</button></div>
+      </div>
       <div id="dash-empty" class="empty hidden"></div>
     </main>
     <div id="pick-bar" class="pbar hidden" role="toolbar" aria-label="Chosen projects"></div>

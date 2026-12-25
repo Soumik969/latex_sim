@@ -16,6 +16,7 @@ import { startCompletion } from '@codemirror/autocomplete';
 import { setDiagnostics, openLintPanel } from '@codemirror/lint';
 import { vim } from '@replit/codemirror-vim';
 import { diffLines } from 'diff';
+import { signOf, saveCover } from './covers.js';
 import { parseLog, countWords, explainError, inWords } from './latex.js';
 import { mathPreview, macrosFrom, mathAt } from './mathpreview.js';
 import { buildFigure, buildTable, parseTsv, labelFrom, hasPackage, packageSpot } from './insert.js';
@@ -30,7 +31,7 @@ import { latexFolding } from './folding.js';
 import {
   $, $$, ic, esc, enc, escRe, sleep, clamp, plural, isMac, KEY, isPhone, isTouch, show, settings, saveSettings, setTheme, isDark, whenThemeChanges, db, emulators,
   projDoc, filesCol, updatesCol, versionsCol, chunksCol, presenceCol, awareCol, commentsCol, changesCol, messagesCol, tsMs, handOver, downloadBlob, safeName,
-  user, myEmail, EMAIL_RE, displayName, roleOf, ROLE, colorFor, face, avatar, learnName, personName, firstName, ago, agoShort, clock, fullDate, dayName, niceError, soon
+  user, myEmail, EMAIL_RE, displayName, roleOf, ROLE, colorFor, face, avatar, learnName, personName, firstName, ago, agoShort, clock, fullDate, dayName, niceError, soon, GLASS, setGlass
 } from './base.js';
 import { store, PREVIEW, HOME } from './store.js';
 import { toast, hideToast, undoable, finishUndo, openMenu, closeMenu, openPop, closePop, popOpen, placePop, openSheet, ask, nameInPlace, isNaming, oneStop, moveIn, pullDown, lowSheet } from './ui.js';
@@ -945,6 +946,7 @@ async function deleteFile(F, pid = P.pid) {
     await deleteAll((await getDocs(versionsCol(pid, F.fid))).docs);
   }
   if (F.binary && !F.data) await deleteAll((await getDocs(chunksCol(pid, F.fid))).docs);
+  if (!F.folder && !F.binary) await deleteDoc(doc(chunksCol(pid, F.fid), 'cover')).catch(() => {}); // it was the main file once
   await deleteDoc(doc(filesCol(pid), F.fid));
 }
 function removeFiles(list, text) {
@@ -1610,10 +1612,12 @@ async function saveThumb(p) {
   try {
     const key = `tt-thumb-${p.pid}`;
     if (p.readOnly || (p.meta?.thumb && Date.now() - Number(store.getItem(key) || 0) < 600_000)) return;
-    const thumb = await pdfView.thumb();
-    if (!thumb || P !== p || thumb === p.meta?.thumb) return;
+    if (p.compiledFid && p.compiledFid !== p.meta?.mainFile) return; // another complete document of the project was compiled: the cover is the main file
+    const thumb = await pdfView.thumb(), sharp = `tt-cover-${p.pid}`;
+    if (!thumb || P !== p || !pdfView.doc || (thumb === p.meta?.thumb && store.getItem(sharp) === signOf(thumb))) return;
     store.setItem(key, String(Date.now()));
-    await updateDoc(projDoc(p.pid), { thumb });
+    await saveCover(p.pid, p.meta.mainFile, pdfView.doc, thumb);
+    store.setItem(sharp, signOf(thumb));
   } catch { /* the page simply keeps its old picture */ }
 }
 
@@ -3178,7 +3182,7 @@ function renderSettings() {
         ${rowOf('Size', '', `<select id="set-font">${optsOf([11, 12, 13, 14, 15, 16, 18, 20, 22].map((n) => [n, String(n)]), settings.fontSize)}</select>`)}${rowOf('Key bindings', '', `<select id="set-keys">${optsOf([['default', 'Default'], ['vim', 'Vim']], settings.keys)}</select>`)}</div>
       <div class="grp">${rowOf('Equation preview', 'Shows the formula under the cursor, typeset', swOf('set-mathprev', settings.mathPreview))}${rowOf('Spelling', "Uses your browser's dictionary", swOf('set-spell', settings.spell))}${rowOf('Close brackets', 'Types the second bracket for you', swOf('set-pairs', settings.brackets !== false))}</div>
       <div class="grp"><div><span class="grow">Grammar check<small>Sends the open file to languagetool.org when you ask for it</small></span><button type="button" class="btn sm" id="set-grammar">Check now</button></div><div><span class="grow">Word count</span><button type="button" class="btn sm" id="set-wc">Count</button></div></div>`,
-    look: () => `<div class="grp">${rowOf('Appearance', 'Automatic follows your computer', `<select id="set-theme">${optsOf([['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']], settings.theme)}</select>`)}</div>
+    look: () => `<div class="grp">${rowOf('Appearance', 'Automatic follows your computer', `<select id="set-theme">${optsOf([['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']], settings.theme)}</select>`)}${rowOf('Glass', 'How much shines through menus and small controls', `<select id="set-glass">${optsOf(GLASS, settings.glass)}</select>`)}</div>
       <div class="grp"><div><span class="grow">Layout<small>Sidebar, source and PDF back to their usual sizes</small></span><button type="button" class="btn sm" id="set-lay">Reset</button></div></div>`,
     compile: () => `<div class="grp">${rowOf('Compile while typing', 'A moment after you stop', swOf('set-auto', settings.auto))}${fastOk() ? rowOf('Fast preview', 'Pictures as boxes while you edit, so it is much faster. A download always has the pictures', swOf('set-fast', settings.fast)) : ''}</div>
       <div class="grp">${rowOf('Compile on this computer', 'Much faster for big documents. Everything else stays online', swOf('set-local', useLocal()))}<div class="stt" id="local-status"></div>
@@ -3221,6 +3225,7 @@ function wireSettings() {
   on('set-grammar', 'onclick', () => { setDlg.close(); grammarCheck(); });
   on('set-wc', 'onclick', () => { setDlg.close(); wordCount(); });
   on('set-theme', 'onchange', (e) => setTheme(e.target.value));
+  on('set-glass', 'onchange', (e) => setGlass(e.target.value));
   on('set-lay', 'onclick', () => { resetLayout(); toast('The usual layout is back'); });
   on('set-auto', 'onchange', (e) => { settings.auto = e.target.checked; saveSettings(); });
   on('set-fast', 'onchange', (e) => setFast(e.target.checked));

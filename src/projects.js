@@ -3,17 +3,21 @@ import { collection, doc, setDoc, getDocs, getDoc, updateDoc, deleteDoc, onSnaps
 import { signOut } from 'firebase/auth';
 import {
   $, $$, ic, esc, show, settings, setTheme, db, auth, user, myEmail, projDoc, filesCol, updatesCol, versionsCol, chunksCol, presenceCol, awareCol, commentsCol, changesCol, messagesCol,
-  tsMs, handOver, displayName, face, avatar, colorFor, personName, firstName, roleOf, ROLE, ago, fullDate, niceError, plural, isPhone, soon
+  tsMs, handOver, displayName, face, avatar, colorFor, personName, firstName, roleOf, ROLE, ago, fullDate, niceError, plural, isPhone, soon, GLASS, setGlass
 } from './base.js';
 import { store, PREVIEW, HOME } from './store.js';
 import { toast, openMenu, closeMenu, menuFor, openSheet, ask, nameInPlace, isNaming, oneStop, moveIn } from './ui.js';
 import { createProject, copyProject, zipProjects, importZip, deleteAll } from './files.js';
+import { coverUrl, makeCover } from './covers.js';
+import { glide, around } from './glide.js';
 
 // ---------- What is shown ----------
 let list = null; // all projects I am a member of; null until the first answer
 let unsub = null, prefsUnsub = null;
 let filter = 'all', tag = null, words = ''; // filter: all, mine, shared, archived, trash
-let view = store.getItem('tt-dash-view') === 'pages' ? 'pages' : 'list';
+const VIEWS = [['list', 'list', 'List'], ['pages', 'grid', 'Pages'], ['covers', 'covers', 'Covers']];
+let view = VIEWS.some((v) => v[0] === store.getItem('tt-dash-view')) ? store.getItem('tt-dash-view') : 'list';
+let seen = view; // what is really shown: while somebody searches, the covers are pages; in the Trash they are a list
 let sort = ['when', 'name', 'owner'].includes(store.getItem('tt-sort')) ? store.getItem('tt-sort') : 'when';
 const picked = new Set(); // chosen project ids
 let lastPick = null; // where Shift starts
@@ -74,12 +78,15 @@ function render() {
   $('#dash-search').placeholder = filter === 'all' && !tag ? 'Search projects' : `Search in ${titleNow()}`;
   $$('#dash-view [data-view]').forEach((b) => { b.classList.toggle('on', b.dataset.view === view); b.setAttribute('aria-pressed', b.dataset.view === view); });
   const trash = filter === 'trash' && !tag;
+  seen = view !== 'covers' ? view : trash ? 'list' : words || !shown.length ? 'pages' : 'covers';
+  $('#view-dash').classList.toggle('gliding', seen === 'covers');
+  $('#covers').classList.toggle('hidden', seen !== 'covers'); $('#project-list').classList.toggle('hidden', seen === 'covers');
   $('#dash-note').classList.toggle('hidden', !(trash && shown.length));
   $('#dash-note').textContent = `Projects stay here for ${TRASH_DAYS} days and are then deleted for good. Nobody can open them meanwhile.`;
   const cols = [['name', 'Name'], ['owner', 'People'], ['when', trash ? 'Deleted' : 'Modified']];
-  $('#dash-cols').classList.toggle('hidden', !shown.length || view === 'pages');
+  $('#dash-cols').classList.toggle('hidden', !shown.length || seen !== 'list');
   $('#dash-cols').innerHTML = `<span></span>${cols.map(([k, t]) => `<span><button type="button" data-sort="${k}" class="${sort === k ? 'on' : ''}" aria-pressed="${sort === k}" title="Sort by ${{ name: 'name', owner: 'owner', when: 'date' }[k]}">${t}${sort === k ? ic('down') : ''}</button></span>`).join('')}<span></span>`;
-  rows(shown, trash);
+  if (seen === 'covers') covers(shown); else rows(shown, trash);
   empty(g, shown);
   bar();
 }
@@ -114,7 +121,7 @@ function rowHtml(p, trash) {
 const drawn = new Map(); // id: { e, html }
 function rows(shown, trash) {
   const root = $('#project-list');
-  root.className = `${view === 'pages' ? 'pages' : ''}${picked.size ? ' picking' : ''}`;
+  root.className = `${seen === 'pages' ? 'pages' : ''}${picked.size ? ' picking' : ''}`;
   if (list) $$('.skelrow', root).forEach((x) => x.remove());
   const keep = new Set(shown.map((p) => p.id));
   for (const [id, r] of drawn) if (!keep.has(id)) { r.e.remove(); drawn.delete(id); }
@@ -139,6 +146,68 @@ function rows(shown, trash) {
   oneStop(root, '.nm');
   if (nameNext && drawn.has(nameNext)) { const id = nameNext; nameNext = null; setTimeout(() => rename(byId(id)), 0); }
 }
+// ---------- Covers to glide through ----------
+const lookOf = (p) => (goodThumb(p.thumb) ? p.thumb.slice(-60) : `${p.name}|${p.ownerEmail}`);
+/** Page 1 as LaTeX made it. Before the first compile: the title page that it may become. */
+function coverFace(d) {
+  const p = byId(d.id), e = document.createElement('span');
+  e.className = 'sheetp';
+  e.innerHTML = !p ? '' : goodThumb(p.thumb) ? `<img src="${d.url || p.thumb}" alt="" draggable="false">` : `<span class="drawn"><b>${esc(p.name)}</b><i>${esc(personName(p.ownerEmail || ''))}</i></span>`;
+  return e;
+}
+const coverBar = $('#cover-bar'), rail = $('#rail');
+function aboutCover(d) { // the bar below the one in the middle
+  const p = d && byId(d.id);
+  if (!p || isNaming(coverBar)) return;
+  const role = roleOf(p, myEmail()), by = p.updated === undefined || !p.updatedBy ? '' : p.updatedBy === myEmail() ? 'you' : personName(p.updatedBy);
+  coverBar.dataset.pid = p.id;
+  $('.name', coverBar).textContent = p.name; $('.name', coverBar).title = p.name;
+  $('.sub', coverBar).innerHTML = `${tagsOf(p).map((t) => `<span class="tg"><i class="dot" style="--c:${tagColor(t)}"></i>${esc(t.name)}</span>`).join('')}<span class="cut">${making?.id === p.id ? 'Making its cover…' : `${esc(ago(modifiedMs(p)))}${by ? `, ${esc(by)}` : ''}${role !== 'edit' ? `, ${ROLE[role].toLowerCase()}` : ''}`}</span>`;
+  $('[data-menu]', coverBar).setAttribute('aria-label', `More for ${p.name}`);
+}
+const openCover = (d) => { if (d) location.hash = `#/p/${d.id}`; };
+const stage = glide({
+  rail, face: coverFace, open: openCover, middle: aboutCover,
+  menu: (d, at) => { // first it comes to the middle: a menu closes when what lies below it moves
+    const there = stage.now()?.id === d.id;
+    stage.goTo(d.id);
+    setTimeout(() => { const p = byId(d.id); if (p && stage.now()?.id === d.id) rowMenu(p, $('[data-menu]', coverBar), coverBar, there ? at : null); }, there ? 0 : 480);
+  },
+  rested: async (near) => {
+    for (const d of near.slice(0, 9)) { // the sharp pictures, from the middle outwards
+      const p = byId(d.id), url = p && !d.url && goodThumb(p.thumb) ? await coverUrl(p).catch(() => '') : '';
+      if (!url || seen !== 'covers') continue;
+      const i = new Image(); i.src = url; await i.decode().catch(() => {});
+      d.url = url;
+      $$('img', stage.faceOf(d.id)).forEach((x) => { x.src = url; });
+    }
+    nextCover();
+  },
+});
+function covers(shown) {
+  const list1 = sort === 'when' ? around(shown) : shown, old = new Map(stage.near().map((d) => [d.id, d]));
+  stage.update(list1.map((p) => { const sig = lookOf(p), o = old.get(p.id); return { id: p.id, name: p.name, sig, url: o?.sig === sig ? o.url : '' }; }), [...shown].sort((a, b) => modifiedMs(b) - modifiedMs(a))[0]?.id);
+  if (nameNext && shown.some((p) => p.id === nameNext)) { const id = nameNext; nameNext = null; stage.goTo(id); setTimeout(() => { if (stage.now()?.id === id) rename(byId(id)); }, 500); }
+}
+// Projects that were never compiled in this design get their cover by themselves: quietly, one after the other, from the middle outwards
+let making = null, noCompiler = false;
+async function nextCover() {
+  if (making || noCompiler || seen !== 'covers' || document.hidden || !navigator.onLine || $('#view-dash').classList.contains('hidden')) return;
+  const p = stage.near().map((d) => byId(d.id)).find((x) => x && !goodThumb(x.thumb) && x.mainFile && roleOf(x, myEmail()) === 'edit' && store.getItem(`tt-nocover-${x.id}`) !== String(modifiedMs(x)));
+  if (!p) return;
+  const me = making = { id: p.id, ctl: new AbortController() };
+  aboutCover(stage.now());
+  try { if (!await makeCover(p, me.ctl.signal)) store.setItem(`tt-nocover-${p.id}`, String(modifiedMs(p))); } catch { if (!me.ctl.signal.aborted) noCompiler = true; } // nobody answers: not again on this visit
+  if (making !== me) return;
+  making = null;
+  aboutCover(stage.now());
+  nextCover();
+}
+coverBar.addEventListener('click', (e) => { const p = byId(coverBar.dataset.pid); if (!p) return; if (e.target.closest('#cover-open')) openCover(p); const m = e.target.closest('[data-menu]'); if (m) rowMenu(p, m, coverBar); });
+rail.addEventListener('keydown', (e) => {
+  const p = byId(stage.now()?.id), go1 = p && { F2: () => roleOf(p, myEmail()) === 'edit' && rename(p), Delete: () => (isMine(p) ? toTrash([p]) : leave(p)), ContextMenu: () => rowMenu(p, $('[data-menu]', coverBar), coverBar) }[e.key === 'F10' && e.shiftKey ? 'ContextMenu' : e.key];
+  if (go1) { e.preventDefault(); go1(); }
+});
 function empty(g, shown) {
   const e = $('#dash-empty');
   e.classList.toggle('hidden', !list || shown.length > 0);
@@ -151,7 +220,7 @@ function empty(g, shown) {
 const skeleton = () => { if (!list) $('#project-list').innerHTML = [62, 48, 34, 41, 66, 58, 52, 40].map((w) => `<div class="proj-card skelrow" aria-hidden="true"><i class="skel" style="width:31px;height:42px"></i><span><i class="skel" style="height:11px;width:${w}%"></i><i class="skel" style="height:8px;width:${w / 3}%;margin-top:7px"></i></span><i class="skel" style="height:22px;width:58px;border-radius:99px"></i><i class="skel" style="height:10px;width:70px"></i></div>`).join(''); };
 
 // ---------- Opening and closing the page ----------
-export function closeProjects() { unsub?.(); prefsUnsub?.(); unsub = prefsUnsub = null; }
+export function closeProjects() { making?.ctl.abort(); making = null; unsub?.(); prefsUnsub?.(); unsub = prefsUnsub = null; }
 export function showProjects() {
   show('dash');
   document.title = PREVIEW ? 'TeXTogether preview' : 'TeXTogether';
@@ -189,10 +258,11 @@ $('#dash-nav').addEventListener('keydown', (e) => { if (moveIn($('#dash-nav'), '
 $('#dash-nav').addEventListener('contextmenu', (e) => { const t = e.target.closest('[data-tag]'); if (t) { e.preventDefault(); tagMenu(t, { x: e.clientX, y: e.clientY }); } });
 $('#dash-switch').onclick = (e) => {
   const g = groups(), it = (f) => ({ act: f, icon: LISTS[f][1], label: LISTS[f][0], key: '', checked: !tag && filter === f, run: () => go(f) });
-  openMenu(e.currentTarget, [it('all'), it('mine'), it('shared'), prefs.tags.length && '-', ...prefs.tags.map((t) => ({ dot: tagColor(t), label: t.name, checked: tag === t.id, run: () => go('all', t.id) })), '-', g.archived.length || filter === 'archived' ? it('archived') : null, it('trash')], { align: isPhone() ? 'left' : 'left', label: 'Lists' });
+  openMenu(e.currentTarget, [isPhone() && segOf('View', VIEWS.map(([v, , t]) => [v, t]), view, (v) => { closeMenu(); setView(v); }), it('all'), it('mine'), it('shared'), prefs.tags.length && '-', ...prefs.tags.map((t) => ({ dot: tagColor(t), label: t.name, checked: tag === t.id, run: () => go('all', t.id) })), '-', g.archived.length || filter === 'archived' ? it('archived') : null, it('trash')], { align: isPhone() ? 'left' : 'left', label: 'Lists' });
 };
 $('#dash-title').onclick = () => { if (matchMedia('(max-width: 860px)').matches) $('#dash-switch').click(); };
-$('#dash-view').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) { view = b.dataset.view; store.setItem('tt-dash-view', view); render(); } });
+const setView = (v) => { view = v; store.setItem('tt-dash-view', v); if (v === 'covers') picked.clear(); $('#dash-main').scrollTop = 0; render(); };
+$('#dash-view').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) setView(b.dataset.view); });
 $('#dash-cols').addEventListener('click', (e) => { const b = e.target.closest('[data-sort]'); if (b) { sort = b.dataset.sort; store.setItem('tt-sort', sort); render(); } });
 $('#dash-search').addEventListener('input', (e) => { words = e.target.value.trim(); render(); });
 $('#dash-search').addEventListener('keydown', (e) => {
@@ -261,12 +331,12 @@ function rowMenu(p, btn, card, at = null) {
   openMenu(btn, items, { at, label: p.name, onClose: () => card.classList.remove('menuopen') });
 }
 function rename(p) {
-  const n = p && $('.name', drawn.get(p.id)?.e);
+  const inBar = seen === 'covers', n = p && (inBar ? coverBar.dataset.pid === p.id && $('.name', coverBar) : $('.name', drawn.get(p.id)?.e));
   if (!n) return;
   nameInPlace(n, {
     value: p.name, label: 'Project name',
     save: (v) => { p.name = v; return updateDoc(projDoc(p.id), { name: v.slice(0, 200) }); },
-    done: (v) => { if (v) { n.textContent = v; const r = drawn.get(p.id); if (r) r.html = ''; } if (again || v) { again = false; render(); } $('.nm', drawn.get(p.id)?.e)?.focus({ preventScroll: true }); },
+    done: (v) => { if (v) { n.textContent = v; const r = drawn.get(p.id); if (r) r.html = ''; } if (again || v) { again = false; render(); } (inBar ? rail : $('.nm', drawn.get(p.id)?.e))?.focus({ preventScroll: true }); },
   });
 }
 async function copy(p) { if (!navigator.onLine) return toast('You are offline. A copy needs a connection.'); const id = await copyProject(p); if (id) { nameNext = id; go(filter === 'trash' ? 'all' : filter, tag); } }
@@ -496,9 +566,13 @@ async function upload(f) {
 let installEvent = null;
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; });
 addEventListener('appinstalled', () => { installEvent = null; toast('Installed. You find TeXTogether in your Start menu, dock or home screen.'); });
+/** A row of choices inside a menu. */
+const segOf = (label, all, now, set) => ({ html: `<div class="seg full" role="group" aria-label="${label}">${all.map(([v, t]) => `<button type="button" data-t="${v}" class="${now === v ? 'on' : ''}" aria-pressed="${now === v}">${t}</button>`).join('')}</div>`,
+  wire: (x) => x.addEventListener('click', (ev) => { const b = ev.target.closest('[data-t]'); if (!b) return; set(b.dataset.t); $$('button', x).forEach((y) => { y.classList.toggle('on', y === b); y.setAttribute('aria-pressed', y === b); }); }) });
 $('#btn-me').onclick = (e) => openMenu(e.currentTarget, [
   { note: `${displayName(user)}\n${user.email}` },
-  { html: `<div class="seg full" role="group" aria-label="Appearance">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => `<button type="button" data-t="${v}" class="${settings.theme === v ? 'on' : ''}" aria-pressed="${settings.theme === v}">${t}</button>`).join('')}</div>`, wire: (x) => x.addEventListener('click', (ev) => { const b = ev.target.closest('[data-t]'); if (b) { setTheme(b.dataset.t); $$('button', x).forEach((y) => { y.classList.toggle('on', y === b); y.setAttribute('aria-pressed', y === b); }); } }) },
+  segOf('Appearance', [['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']], settings.theme, setTheme),
+  segOf('Glass', GLASS, settings.glass, setGlass),
   '-',
   (!ACCESS || ACCESS.admins.includes(myEmail())) && { act: 'team', icon: 'shield', label: 'Team access…', run: openTeam },
   installEvent && { act: 'install', icon: 'mac', label: 'Install as an app', run: async () => { const ev = installEvent; installEvent = null; ev.prompt(); await ev.userChoice.catch(() => {}); } },

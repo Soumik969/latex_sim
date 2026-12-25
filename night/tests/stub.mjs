@@ -90,6 +90,7 @@ function listOf(c) {
 }
 const asked = async (f) => { if (slow) await wait(slow); return f(); };
 const listSnap = (d, changes) => ({ docs: d, size: d.length, empty: !d.length, forEach: (f) => d.forEach(f), metadata: { fromCache: false }, docChanges: () => changes });
+export const getDocFromCache = async (r) => snapOf(r.path);
 export const getDoc = (r) => asked(() => snapOf(r.path)), getDocs = (c) => asked(() => { const d = listOf(c); return listSnap(d, d.map((x) => ({ type: 'added', doc: x }))); });
 const subs = new Set();
 function tell(s) {

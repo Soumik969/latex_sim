@@ -27,6 +27,25 @@ export async function firstPage(data, width) {
   try { return await drawFirst(await task.promise, width); } finally { task.destroy(); }
 }
 
+/** An open document from the bytes of a PDF. */
+export const openPdf = async (data) => (await lib()).getDocument({ data }).promise;
+/** Page 1 very small, as text, for the list of projects. */
+export async function smallPicture(doc) {
+  const c = await drawFirst(doc, 160);
+  for (const q of [0.6, 0.35]) {
+    let s = c.toDataURL('image/webp', q);
+    if (!s.startsWith('data:image/webp')) s = c.toDataURL('image/jpeg', q); // Safari cannot write WebP
+    if (s.length < 11500) return s;
+  }
+  return '';
+}
+/** Page 1 sharp enough for a cover. */
+export async function sharpPicture(doc) {
+  const v = (await doc.getPage(1)).getViewport({ scale: 1 }), c = await drawFirst(doc, v.width > v.height ? 900 : 660), as = (type, q) => new Promise((r) => c.toBlob(r, type, q));
+  for (const q of [0.8, 0.62, 0.45, 0.3]) { let b = await as('image/webp', q); if (b?.type !== 'image/webp') b = await as('image/jpeg', q); if (b && b.size < 160_000) return b; }
+  return null;
+}
+
 const FIT = 980; // "Fit" fills the pane, but on a very wide screen a page does not get wider than this
 export class PdfView {
   constructor(container, onPage) {
@@ -199,16 +218,7 @@ export class PdfView {
   }
 
   /** A small picture of page 1 as a data address, at most about 8 KB, or '' when that does not work. */
-  async thumb() {
-    if (!this.doc) return '';
-    const c = await drawFirst(this.doc, 160);
-    for (const q of [0.6, 0.35]) {
-      let s = c.toDataURL('image/webp', q);
-      if (!s.startsWith('data:image/webp')) s = c.toDataURL('image/jpeg', q); // Safari cannot write WebP
-      if (s.length < 11500) return s;
-    }
-    return '';
-  }
+  async thumb() { return this.doc ? smallPicture(this.doc) : ''; }
 
   setZoom(z) {
     this.zoom = Math.min(4, Math.max(0.3, Math.abs(z - 1) < 0.04 ? 1 : z));
