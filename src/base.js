@@ -131,6 +131,9 @@ export function personName(email) {
   return local.split(/[._-]+/).map((w) => w.replace(/\d+$/, '')).filter(Boolean).map((w) => (w.length === 1 ? `${w.toUpperCase()}.` : w[0].toUpperCase() + w.slice(1))).join(' ') || local;
 }
 
+/** Waits for the server's answer, but not for long: what is written is kept in this browser and sent later, so nobody has to wait for a slow line. */
+export const soon = (w) => { w.catch(() => {}); return Promise.race([w, new Promise((r) => setTimeout(r, navigator.onLine ? 3000 : 150))]); };
+
 /** The first name, or the whole name when it starts with an initial (M. Okafor) */
 export const firstName = (n) => { const w = String(n || '').split(' ')[0]; return w.replace('.', '').length > 1 ? w : String(n || ''); };
 

@@ -1,5 +1,7 @@
 # Switching to the new design
 
+**Done on 2026-12-25** on the owner's word ("Yes, make it live"), merge `f56fb2e`. The way back is step 6: `git revert -m 1 f56fb2e`, push, livecheck.
+
 Only when the owner says so in a chat, in a normal session with somebody watching. Never in a night run.
 
 1. `node night/redesign/preview.mjs open`, then all of `test.mjs`, `contrast.mjs`, `values.mjs`. Also `node night/tests/mix.mjs origin/main`: a visitor who still has today's files in the browser gets the new page and must see

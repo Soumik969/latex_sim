@@ -7,10 +7,8 @@ off by the usage limit (the 04:45 run then carries on). GitHub Pages serves the 
 https://soumik969.github.io/latex_sim/. The owner gave full control to publish on 2026-12-17, on one condition: the live site
 must never be left broken. The owner is not a programmer; write reports in plain words.
 
-**Since 2026-12-25 the queue has two kinds of items.** The numbered rows (`todo`) are changes to the site people use: everything below
-applies. Rows R1 to R9 (`ready`) are the **redesign**: they are built on a branch, shown at a preview address, and never pushed to
-today's site. When no `todo` row is left, go on with them, as described under "Redesign items". Where that part says something
-different from the rest, it wins.
+**Since 2026-12-25 the new design is live** and the rows R1 to R9 are finished. Every item goes to `main` as described below, in the look of
+`night/redesign/README.md`. The owner paused the night work the same day: the cloud task is switched off until they ask for it again.
 
 ## Hard rules
 - Every item is built, tested, committed, published and live-checked ON ITS OWN before the next one starts, so a cut-off
@@ -20,7 +18,7 @@ different from the rest, it wins.
   that must be deployed over SSH, anything that costs money, or a product decision) are built and tested but NOT
   published: push them to a branch `claude/night-held-<YYYY-MM-DD>-<item>` and explain in the report what the owner must do.
   Then go on with the next item from main.
-- Only `todo` items, and the redesign rows as described below. Never start anything from the "Later" list in QUEUE.md: those wait for a talk with the owner.
+- Only `todo` items. Never start anything from the "Later" list in QUEUE.md: those wait for a talk with the owner.
 - Never touch Firebase, the Oracle server, GitHub settings or other repos. The repo is public: no personal data
   (names, emails, IDs of real people or projects) in code, tests, reports or commit messages.
 - If something is unclear or risky, do not publish it: hold it (as above) and explain, then continue with the next item.
@@ -38,8 +36,8 @@ Right after that commit + push your report file `night/reports/<YYYY-MM-DD-HHMM>
 other run can see you. Push the report again after every item (it is part of each item's commit), and whenever 30 minutes have passed.
 
 ## Steps
-1. Read this file and `night/QUEUE.md`. Do the busy check above. If there is no `todo` row, go to "Redesign items". If nothing is
-   `change`, `building` or `ready` there either (or it says `pause`), end the report with `RUN FINISHED` (nothing to do), push it, and stop.
+1. Read this file and `night/QUEUE.md`. Do the busy check above. If there is no `todo` row, end the report with `RUN FINISHED` (nothing to do),
+   push it, and stop.
 2. Setup: `npm ci` in the repo root; `npm ci` in `night/tests`. The tests use the Chromium already installed on the cloud
    machine (/opt/pw-browsers, found by night/tests/browser.mjs); the cloud blocks Playwright's own download, so do not try
    `playwright install`. If no browser is found, say so in the report and do not publish anything.
@@ -47,13 +45,10 @@ other run can see you. Push the report again after every item (it is part of eac
    a. `git pull` (stay on main). Build the item in `src/`, `style.css`, `index.html` as needed, following the design rules below.
    b. `npm run build` in the repo root. It stamps `?v=<hash>` on the links in index.html: always commit index.html with dist/.
    c. Test (fake Firebase, no real data) in `night/tests`:
-      - All at once, in about a minute: `node night/redesign/test.mjs` from the repo root (builds the test site, starts the server, runs every
-        test listed in it, stops the server). Or by hand:
-      - `node build.mjs`, then `node serve.mjs &` (port 8080; remember the PID).
-      - Run `dashtest.mjs trash.mjs errs.mjs find.mjs mathprev.mjs pwa.mjs mix.mjs` and every test added by earlier items
-        (listed under "Tests added" in QUEUE.md). Each must end with "all good" / "all passed"; mix.mjs must end
-        "with the fix: ... no errors". (use.mjs has one known stale check, "search on two rows", that also fails on the
-        published site; ignore only that one if you run it.)
+      - `node night/redesign/test.mjs` from the repo root, in two to three minutes: it builds the test site, starts the server, runs every test and
+        stops the server. While working: `node night/redesign/test.mjs --once <names>`. All tests must pass before anything is published.
+      - The tests share `night/tests/kit.mjs` (a box of the browser counts as a mistake) and the stand-in database `night/tests/stub.mjs`, which
+        behaves like the real one: a write is heard at once with empty time stamps, and again when the server has answered.
       - Write a new test file for the item in the same style, add its name under "Tests added" in QUEUE.md and to `TESTS` in
         `night/redesign/test.mjs`, and run it.
       - Take screenshots of the new feature (light and dark, 1366px and 390px wide) and LOOK at them; fix anything ugly.
@@ -69,33 +64,13 @@ other run can see you. Push the report again after every item (it is part of eac
         wrong; the owner should look before more is published). End the report with `RUN FINISHED` and push.
       - If the push itself is refused (permissions), push to `claude/night-<date>` instead, say so at the top of the report,
         and stop.
-4. When no `todo` row is left, do the redesign rows of this run (next part), then end the report with a line `RUN FINISHED` and push.
+4. When no `todo` row is left, end the report with a line `RUN FINISHED` and push.
 
-## Redesign items (rows R1 to R9 in QUEUE.md)
-The owner approved a new design and wants to see it at a second address first: https://soumik969.github.io/latex_sim/next/ (the same
-accounts and projects). **Today's site must not change until the owner says switch.** Everything is explained in
-`night/redesign/README.md`: read it before you start, then only the file of the piece you are on.
-
-- **Order:** first all normal `todo` rows, one by one, as described above. Then `change` rows of the redesign (wishes of the owner after looking at
-  the preview), then the first R row that is `building` or `ready`. Never skip ahead: each piece stands on the one before.
-- **How much:** one large piece (L) per run, or up to two small or medium ones (S, M). Then stop, even if time is left: the owner looks at the
-  preview in between. If the line `Redesign:` above the table says `pause`, do no R rows at all.
-- **Where:** on the branch `claude/redesign`, never on main (the sentence "commit, git push origin main" in your task is about the numbered
-  rows). `node night/redesign/preview.mjs open` prepares the branch and a second copy of main in the folder `.main`; from then on edit
-  `QUEUE.md` and the report only there (`.main/night/…`). `preview.mjs publish` copies the finished site into `next/` on main and refuses to touch
-  anything else. `preview.mjs check` replaces `livecheck.mjs`. Both fail if the new design turns up at today's address; then revert that
-  push at once.
-- **Large pieces take long.** Set the row to `building <date>` when you start. After every step that works: commit and push the branch and write a line
-  into `night/redesign/PROGRESS.md` (on the branch), so that the next run can go on if you are cut off. When 30 minutes pass without a
-  push: `preview.mjs note "what you are doing"`, or the other run thinks you are gone (see "Is another run still busy?").
-- **Finished** means: every point under "Done when" of the piece, all tests, the photos and the side-by-side pictures looked at. Then publish to the
-  preview, check, and set the row to `preview <date> <commit>`. Not finished when the run ends: leave it `building` with a note what is
-  missing; do not publish half a piece.
-- **If the preview fails** and cannot be repaired: publish the last good commit of the branch again, mark the piece `blocked` with the reason, and stop
-  the run. If `check` says that *today's site* differs from the repo, stop at once and put that at the top of the report.
-- **Never** in a night run: `night/redesign/SWITCH.md`, a merge of `claude/redesign` into main, changes to `firestore.rules`, `server/`, `sw.js` or the stored data.
-- **In the report**, for each piece: the address of the preview, three to six things to look at, in plain words ("Press Compile and watch the
-  capsule in the middle"), what is not there yet, and questions if there are any.
+## A big change that the owner wants to see first
+`node night/redesign/preview.mjs open`, `publish`, `check` show a branch (`claude/redesign`) at https://soumik969.github.io/latex_sim/next/ with the
+real accounts and projects, without touching the normal address. Its first lines say how. Since the switch `next/` holds only a small page that
+forwards to the normal address, and `publish` refuses to work while the new design is at the root: change that check first, on the owner's word.
+How the switch was done, and the way back: `night/redesign/SWITCH.md`.
 
 ## Report (night/reports/YYYY-MM-DD-HHMM.md)
 Top: one line per item: **PREVIEW** (redesign, with the address), **PUBLISHED**, **HELD (what the owner must do)**, **BLOCKED (why)** or **ROLLED BACK (why)**.

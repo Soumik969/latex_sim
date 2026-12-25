@@ -1,4 +1,8 @@
-# The redesign: how to build it
+# The redesign: how it was built, and the rules of the look
+
+**Live since 2026-12-25** (`f56fb2e`). Everything below was written before the work: "today's site" means the old design, and "the preview" the address
+`next/`. The rules of the look still hold for every change: sizes, colours, corners, times and wording. Run `values.mjs` and `contrast.mjs` after
+changing `style.css`.
 
 TeXTogether gets a new design that follows apps Apple already makes: **Finder** for the projects page, **Xcode and Pages** for the
 editor. White paper, quiet tools, one blue button. The owner approved the plan and the mockups on 2026-12-25. This folder has

@@ -27,6 +27,10 @@ The next run reads this first. Keep it short and true: what works, what is half 
 - 2026-12-25: all pieces were built in one day session, on the owner's word ("finish it like a final product"), and the night run is paused.
 - 2026-12-25: `src/app.js` was split: `base.js`, `ui.js`, `files.js`, `projects.js`, `editor.js`. The editor is a file of its own that is loaded later; when it is gone after an update, the page starts again once.
 - 2026-12-25: a new field `thumb` on a project (page 1 as a small picture, under 40 KB, at most every 10 minutes). Old versions ignore it; the database rules did not change.
+- 2026-12-25, live: with animation effects switched off in the system, the rule for less movement made the typing cursor race. Endless animations have
+  their own duration in that rule now, and `theme.mjs` counts the blinks.
+- 2026-12-25, live: nothing waits for the answer of the server any more where the browser keeps the change anyway (`soon` in `src/base.js`): Trash and its
+  Undo, a new file, resolving a comment, replacing everywhere. `slowline.mjs` tests a slow line, no connection, and a server that says no.
 - 2026-12-25: the preview at `next/` becomes a small page that forwards to the real address after the switch (`forward.html`).
 
 ## KEEP.md, ticked

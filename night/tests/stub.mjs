@@ -1,6 +1,6 @@
 // A stand-in for Firebase, so that the tests need no account and touch no real data. Everything lives in the page.
 // In the address: ?login (signed out) ?verify (email not confirmed) ?empty ?track ?projects=200 ?like (the 12 projects of the mockups)
-// ?as=okafor (somebody else) ?room=x (two pages with the same room share their data) ?slow=400 (answers come later) ?new (a first visit, nothing cached)
+// ?as=okafor (somebody else) ?room=x (two pages with the same room share their data) ?slow=400 (answers come later) ?offline (they never come) ?new (a first visit, nothing cached)
 // What was written can be read in window.__s (setDoc), __w (updateDoc), __d (deleteDoc), __b (batches).
 import * as Y from 'yjs';
 import SRC from './doc/main.tex';
@@ -112,8 +112,22 @@ if (room) room.onmessage = (e) => { if (e.data[0] === '?') { for (const [k, d] o
 window.__put = (path, d) => put(path, d ? { ...(store.get(path) || {}), ...d } : null); // what somebody else would do
 window.__get = (path) => store.get(path);
 window.__time = time;
-const write = async (f) => { if (slow) await wait(slow); if (window.__refuse) fail(window.__refuse); f(); };
-export const setDoc = (r, d) => write(() => { (window.__s ||= []).push([r.path, d]); put(r.path, Object.fromEntries(Object.entries(d).map(([k, v]) => [k, settle(v)]))); });
-export const updateDoc = (r, d) => write(() => { (window.__w ||= []).push([r.path, Object.keys(d).join(), d]); const old = store.get(r.path); if (!old) fail('not-found'); put(r.path, { ...old, ...Object.fromEntries(Object.entries(d).map(([k, v]) => [k, settle(v, old[k])])) }); });
-export const deleteDoc = (r) => write(() => { (window.__d ||= []).push(r.path); put(r.path, null); });
-export const writeBatch = () => { const q = []; return { set: (r, d) => { q.push(() => { (window.__b ||= []).push([r.path, d]); put(r.path, Object.fromEntries(Object.entries(d).map(([k, v]) => [k, settle(v)]))); }); }, delete: (r) => { q.push(() => { (window.__d ||= []).push(r.path); put(r.path, null); }); }, update: (r, d) => { q.push(() => { (window.__w ||= []).push([r.path, Object.keys(d).join(), d]); put(r.path, { ...store.get(r.path), ...d }); }); }, commit: () => write(() => q.forEach((f) => f())) }; };
+// Like the real one: a write is heard on this page at once, with empty time stamps, and again with the right ones when the server has answered.
+// Other pages hear it then. ?offline or window.__offline: the server never answers. window.__refuse: it says no, and the page gets the old state back.
+const hold = (d, old) => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v?.__now ? null : settle(v, old?.[k])])), stamps = (d) => Object.keys(d).filter((k) => d[k]?.__now);
+async function write(list) { // [path, data or null (delete), keep what is there (update)]
+  const before = list.map(([path]) => store.get(path));
+  list.forEach(([path, d, keep], i) => put(path, d ? { ...(keep ? before[i] : {}), ...hold(d, before[i]) } : null, true));
+  await wait(slow || 30);
+  if (H.has('offline') || window.__offline) await new Promise(() => {});
+  if (window.__refuse) { list.forEach(([path], i) => put(path, before[i], true)); fail(window.__refuse); }
+  for (const [path, d] of list) {
+    const at = d ? stamps(d) : [], cur = store.get(path);
+    if (d && !cur) continue; // deleted meanwhile
+    if (at.length) put(path, { ...cur, ...Object.fromEntries(at.map((k) => [k, time(Date.now())])) }); else room?.postMessage([path, d ? pack(cur) : null]);
+  }
+}
+export const setDoc = (r, d) => { (window.__s ||= []).push([r.path, d]); return write([[r.path, d]]); };
+export const updateDoc = async (r, d) => { (window.__w ||= []).push([r.path, Object.keys(d).join(), d]); if (!store.get(r.path)) { await wait(slow || 30); fail('not-found'); } return write([[r.path, d, true]]); };
+export const deleteDoc = (r) => { (window.__d ||= []).push(r.path); return write([[r.path, null]]); };
+export const writeBatch = () => { const q = []; return { set: (r, d) => { (window.__b ||= []).push([r.path, d]); q.push([r.path, d]); }, delete: (r) => { (window.__d ||= []).push(r.path); q.push([r.path, null]); }, update: (r, d) => { (window.__w ||= []).push([r.path, Object.keys(d).join(), d]); q.push([r.path, d, true]); }, commit: () => write(q) }; };

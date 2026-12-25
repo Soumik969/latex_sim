@@ -38,7 +38,7 @@ if (cmd === 'take' && a) {
     jobs.push(group(`projects phone ${t}`, '', 390, 844, { ...phone, dark }, async (p, s) => { await s(`dash-phone-${t}`, async () => {}); await s(`dash-phone-${t}-2`, () => down(p, 330)); }));
     jobs.push(group(`editor ${t}`, '#/p/demo', 1440, 900, { dark }, async (p, s) => {
       await s(`editor-${t}-nopdf`, async () => {}); await s(`editor-${t}`, () => S.showPdf(p));
-      for (const n of ['comments', 'review', 'history', 'chat', 'settings', 'search']) await s(`panel-${n}-${t}`, () => p.evaluate((x) => window.__t.openPanel(x), n));
+      for (const n of ['review', 'history', 'chat', 'search', 'issues', 'settings']) await s(`panel-${n}-${t}`, () => p.evaluate((x) => window.__t.openPanel(x), n));
     }));
     jobs.push(group(`editor windows ${t}`, '#/p/demo', 1440, 900, { dark }, async (p, s) => {
       await S.showPdf(p);
@@ -50,7 +50,7 @@ if (cmd === 'take' && a) {
     }));
     jobs.push(group(`editor phone ${t}`, '#/p/demo', 390, 844, { ...phone, dark }, async (p, s) => {
       await s(`phone-source-${t}`, async () => {}); await s(`phone-files-${t}`, () => p.click('#mobile-nav [data-pane=files]'));
-      await s(`phone-pdf-${t}`, async () => { await S.showPdf(p); await p.click('#mobile-nav [data-pane=pdf]'); }); await s(`phone-settings-${t}`, () => p.evaluate(() => window.__t.openPanel('settings')));
+      await s(`phone-pdf-${t}`, async () => { await p.goBack(); await p.waitForTimeout(350); await S.showPdf(p); await p.click('#mobile-nav [data-pane=pdf]'); }); await s(`phone-settings-${t}`, () => p.evaluate(() => window.__t.openPanel('settings')));
     }));
   }
   await pool(jobs);

@@ -3,7 +3,7 @@ import { collection, doc, setDoc, getDocs, getDoc, updateDoc, deleteDoc, onSnaps
 import { signOut } from 'firebase/auth';
 import {
   $, $$, ic, esc, show, settings, setTheme, db, auth, user, myEmail, projDoc, filesCol, updatesCol, versionsCol, chunksCol, presenceCol, awareCol, commentsCol, changesCol, messagesCol,
-  tsMs, handOver, displayName, face, avatar, colorFor, personName, firstName, roleOf, ROLE, ago, fullDate, niceError, plural, isPhone,
+  tsMs, handOver, displayName, face, avatar, colorFor, personName, firstName, roleOf, ROLE, ago, fullDate, niceError, plural, isPhone, soon
 } from './base.js';
 import { store, PREVIEW, HOME } from './store.js';
 import { toast, openMenu, closeMenu, menuFor, openSheet, ask, nameInPlace, isNaming, oneStop, moveIn } from './ui.js';
@@ -164,6 +164,7 @@ export function showProjects() {
     const next = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     if (!list && !next.length && snap.metadata?.fromCache && navigator.onLine) return; // nothing kept in this browser yet: wait for the server
     list = next;
+    next.forEach((p) => { if (p.trashed?.toMillis && !purging) gone.delete(p.id); });
     render();
     purgeOldTrash();
   }, (e) => toast(niceError(e)));
@@ -268,24 +269,22 @@ function rename(p) {
     done: (v) => { if (v) { n.textContent = v; const r = drawn.get(p.id); if (r) r.html = ''; } if (again || v) { again = false; render(); } $('.nm', drawn.get(p.id)?.e)?.focus({ preventScroll: true }); },
   });
 }
-async function copy(p) { const id = await copyProject(p); if (id) { nameNext = id; go(filter === 'trash' ? 'all' : filter, tag); } }
+async function copy(p) { if (!navigator.onLine) return toast('You are offline. A copy needs a connection.'); const id = await copyProject(p); if (id) { nameNext = id; go(filter === 'trash' ? 'all' : filter, tag); } }
 async function toTrash(ps) {
   const mine = ps.filter(isMine), ids = mine.map((p) => p.id);
   if (!ids.length) return;
   picked.clear();
-  ids.forEach((id) => gone.add(id)); // gone from the list at once, also on a slow line
+  ids.forEach((id) => gone.add(id)); // gone from the list at once, also on a slow line; the list takes it out again when the time stamp is there
   render();
-  try {
-    await Promise.all(ids.map((id) => updateDoc(projDoc(id), { trashed: serverTimestamp(), trashedBy: myEmail() })));
-    toast(`Moved ${ids.length === 1 ? `“${mine[0].name}”` : plural(ids.length, 'project')} to Trash`, 8000, { label: 'Undo', run: () => restore(mine) });
-  } catch (e) { toast(niceError(e)); }
-  ids.forEach((id) => gone.delete(id));
-  render();
+  toast(`Moved ${ids.length === 1 ? `“${mine[0].name}”` : plural(ids.length, 'project')} to Trash`, 8000, { label: 'Undo', run: () => restore(mine) });
+  try { await Promise.all(ids.map((id) => updateDoc(projDoc(id), { trashed: serverTimestamp(), trashedBy: myEmail() }))); } catch (e) { ids.forEach((id) => gone.delete(id)); render(); toast(niceError(e)); }
 }
 async function restore(ps) {
+  ps.forEach((p) => gone.delete(p.id));
   try {
-    for (const p of ps) await updateDoc(projDoc(p.id), { trashed: null, trashedBy: null });
+    await soon(Promise.all(ps.map((p) => updateDoc(projDoc(p.id), { trashed: null, trashedBy: null }))));
     toast(`Restored ${ps.length === 1 ? `“${ps[0].name}”` : plural(ps.length, 'project')}`);
+    render();
     if (filter === 'trash' && !groups().trash.some((x) => !ps.some((p) => p.id === x.id))) go('all');
   } catch (e) { toast(niceError(e)); }
 }
@@ -470,6 +469,7 @@ $('#new-create').onclick = () => create();
 async function create() {
   const b = $('#new-create');
   if (b.classList.contains('busy')) return;
+  if (!navigator.onLine) return toast('You are offline. A new project needs a connection.');
   b.classList.add('busy');
   store.setItem('tt-last-template', chosen);
   const names = new Set((list || []).map((p) => p.name));
@@ -486,6 +486,7 @@ async function create() {
 $('#btn-import').onclick = () => $('#zip-input').click();
 $('#zip-input').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) upload(f); };
 async function upload(f) {
+  if (!navigator.onLine) return toast('You are offline. A new project needs a connection.');
   $('#new-dlg').close();
   const pid = await importZip(f);
   if (pid) location.hash = `#/p/${pid}`;

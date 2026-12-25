@@ -56,5 +56,6 @@ await q.click('.cm-content'); await q.keyboard.press('Control+s'); await until((
 localUp = false; await q.keyboard.press('Control+s'); ok('not running: the server helps, and this is said', await until(async () => /this computer does not answer/.test(await q.innerText('#toast')) && asked.server.some((x) => /POST \/compile/.test(x))), await q.innerText('#toast'));
 // nobody answers
 const z = await open('#/p/demo', { w: 1440, wait: 1600 }), cz = () => z.innerText('#cc-info'); // the kit blocks every server
-await z.click('.cm-content'); await z.keyboard.press('Control+s'); ok('no answer: it says so and the button is back', await until(async () => /not compile|failed|No answer/i.test(await cz()) && (await z.innerText('#btn-compile')).trim() === 'Compile', 6000), `${await cz()} | ${await z.innerText('#toast')}`);
+await z.click('.cm-content'); await z.keyboard.press('Control+s'); ok('no answer: it says so and the button is back', await until(async () => /not compile|failed|No answer/i.test(await cz()) && (await z.innerText('#btn-compile')).trim() === 'Compile', 6000), await cz());
+ok('said once, in plain words', /does not answer/.test(await z.innerText('#pdf-empty')) && !/fetch/i.test(await z.innerText('#pdf-empty')) && !await z.isVisible('#toast'), await z.innerText('#pdf-empty'));
 await done();

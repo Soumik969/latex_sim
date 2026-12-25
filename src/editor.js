@@ -30,7 +30,7 @@ import { latexFolding } from './folding.js';
 import {
   $, $$, ic, esc, enc, escRe, sleep, clamp, plural, isMac, KEY, isPhone, isTouch, show, settings, saveSettings, setTheme, isDark, whenThemeChanges, db, emulators,
   projDoc, filesCol, updatesCol, versionsCol, chunksCol, presenceCol, awareCol, commentsCol, changesCol, messagesCol, tsMs, handOver, downloadBlob, safeName,
-  user, myEmail, EMAIL_RE, displayName, roleOf, ROLE, colorFor, face, avatar, learnName, personName, firstName, ago, agoShort, clock, fullDate, dayName, niceError,
+  user, myEmail, EMAIL_RE, displayName, roleOf, ROLE, colorFor, face, avatar, learnName, personName, firstName, ago, agoShort, clock, fullDate, dayName, niceError, soon
 } from './base.js';
 import { store, PREVIEW, HOME } from './store.js';
 import { toast, hideToast, undoable, finishUndo, openMenu, closeMenu, openPop, closePop, popOpen, placePop, openSheet, ask, nameInPlace, isNaming, oneStop, moveIn, pullDown, lowSheet } from './ui.js';
@@ -923,8 +923,10 @@ function newThing(folder, dir = '') {
       const n = withDir(full(v), base);
       if (folder) { P.openFolders.add(n); saveOpenFolders(); await setDoc(doc(filesCol(P.pid)), { name: n, folder: true, created: serverTimestamp() }); return; }
       const r = doc(filesCol(P.pid));
-      await setDoc(r, { name: n, created: serverTimestamp() });
-      for (let i = 0; i < 40 && P && !P.files.has(r.id); i++) await sleep(50);
+      const p = P, sent = setDoc(r, { name: n, created: serverTimestamp() }); // it is in the list at once; the server may answer later
+      sent.catch((e) => toast(niceError(e)));
+      for (let i = 0; i < 40 && P === p && !P.files.has(r.id); i++) await sleep(50);
+      if (P !== p || !P.files.has(r.id)) return;
       selectFile(r.id);
       showSource();
     },
@@ -1077,7 +1079,7 @@ async function uploadFiles(list, folder) {
       if (isTextName(name) && file.size <= LARGE_TEXT) {
         const text = await file.text();
         if (existing?.ytext) {
-          if (existing.ytext.toString() !== text) await saveVersion(existing, 'Before upload').catch(() => {});
+          if (existing.ytext.toString() !== text) await soon(saveVersion(existing, 'Before upload')).catch(() => {});
           existing.ydoc.transact(() => { existing.ytext.delete(0, existing.ytext.length); existing.ytext.insert(0, text); }, 'upload');
         } else if (!existing) {
           const r = doc(filesCol(pid)), b = writeBatch(db);
@@ -1391,7 +1393,7 @@ async function compile(mode = 'view', { quiet = false } = {}) {
     else await compilePublic(mode, j);
   } catch (e) {
     if (j.ctl.signal.aborted) j.stopped = true;
-    else if (P === p) { P.outcome = { kind: 'fail', text: 'Did not compile', at: Date.now() }; toast(e.message, 9000); if (!P.pdfAt) emptyPdf('The PDF could not be made', e.message, 'Try again', () => compile()); }
+    else if (P === p) { P.outcome = { kind: 'fail', text: 'Did not compile', at: Date.now() }; if (!P.pdfAt) emptyPdf('The PDF could not be made', e.message, 'Try again', () => compile()); if (P.pdfAt || !pdfPane.getClientRects().length) toast(e.message, 9000); } // said once: in the empty page when that is in view
   }
   clearInterval(j.tick);
   clearTimeout(pale);
@@ -1482,7 +1484,7 @@ async function serverFetch(pathname, opts = {}, base = compilerUrl()) {
     res = onUploaded ? await xhrFetch(`${base}${pathname}`, req, onUploaded) : await fetch(`${base}${pathname}`, req);
   } catch (e) {
     if (e.name === 'AbortError' || o.signal?.aborted) throw e; // stopped on purpose: not a network problem, so no other compiler takes over
-    const err = new Error(base === localUrl() ? LOCAL_DOWN : navigator.onLine ? `The compile server does not answer (${e.message})` : 'You are offline. Compiling needs a connection, or the compiler on this computer.');
+    const err = new Error(base === localUrl() ? LOCAL_DOWN : navigator.onLine ? 'The compile server does not answer. Try again in a minute, or compile on this computer (Settings, Compiling).' : 'You are offline. Compiling needs a connection, or the compiler on this computer.');
     err.network = true;
     err.why = `${pathname}: ${e.message}`;
     throw err;
@@ -1500,7 +1502,7 @@ async function compileOnServer(mode, j) {
   } catch (e) {
     if (!e.network || !compilerUrl()) throw e;
     // never silent: a fallback to the (much slower) server is shown every time, with the reason
-    toast(`The compiler on this computer does not answer (${e.why || e.message}), so the server compiles this, which is much slower. Is its window still open?`, 12000);
+    toast('The compiler on this computer does not answer, so the server compiles this, which is much slower. Is its window still open?', 12000); // the reason stands in the details
     await compileVia(compilerUrl(), mode, j);
     if (P?.lastTiming) { P.lastTiming.fellBack = e.why || e.message; renderCC(); }
   }
@@ -2642,7 +2644,7 @@ async function replaceAll() {
   $('#find-rep-all').classList.add('busy');
   for (const { F, text, hits } of r.files) {
     if (F.ytext.toString() !== text) continue; // changed meanwhile: skip, the list is refreshed below
-    try { await saveVersion(F, 'Before replace all'); } catch { /* still replace */ }
+    try { await soon(saveVersion(F, 'Before replace all')); } catch { /* still replace */ }
     F.ydoc.transact(() => {
       for (const h of [...hits].reverse()) {
         const by = how.re ? text.slice(h.from, h.to).replace(one, rep) : rep;
@@ -2742,10 +2744,8 @@ async function commentAction(e, cid) {
     return true;
   }
   if (act === 'resolve') closeThread();
-  try {
-    await updateDoc(ref, { resolved: act === 'resolve' });
-    if (act === 'resolve') toast('Resolved', 6000, { label: 'Undo', run: () => updateDoc(ref, { resolved: false }) });
-  } catch (er) { toast(niceError(er)); }
+  if (act === 'resolve') toast('Resolved', 6000, { label: 'Undo', run: () => updateDoc(ref, { resolved: false }).catch((er) => toast(niceError(er))) });
+  updateDoc(ref, { resolved: act === 'resolve' }).catch((er) => toast(niceError(er)));
   return true;
 }
 const refreshComments = () => { if (!P) return; scheduleMarks(); dots(); if (P.panel === 'review') drawReview(); };
@@ -2944,7 +2944,7 @@ async function nameVersion() {
   if (b.classList.contains('busy')) return;
   b.classList.add('busy');
   try {
-    if (project) await saveProjectVersion(label); else { await saveVersion(F, label); F.lastVersion = Date.now(); }
+    if (project) await saveProjectVersion(label); else { await soon(saveVersion(F, label)); F.lastVersion = Date.now(); }
     inp.value = '';
     P?.drafts.delete('ver');
     toast(`Saved ${label ? `“${label}”` : 'this version'}`);
@@ -2997,7 +2997,7 @@ function openVersion(F, v) {
   b.onclick = async () => {
     b.classList.add('busy');
     const before = F.ytext.toString();
-    await saveVersion(F, 'Before restore').catch(() => {});
+    await soon(saveVersion(F, 'Before restore')).catch(() => {});
     F.ydoc.transact(() => { F.ytext.delete(0, F.ytext.length); F.ytext.insert(0, v.text); }, 'restore');
     b.classList.remove('busy');
     verDlg.close();
@@ -3268,7 +3268,7 @@ async function ghPull() {
       const F = [...P.files.values()].find((G) => G.name === path);
       if (F?.ytext && F.ytext.toString() === dec.decode(bytes)) continue;
       if (F?.binary && F.hash && F.hash === await sha256(bytes)) continue;
-      if (F?.ytext) await saveVersion(F, 'Before GitHub').catch(() => {});
+      if (F?.ytext) await soon(saveVersion(F, 'Before GitHub')).catch(() => {});
       list.push({ file: new File([bytes], path.split('/').pop()), path });
     }
     if (!list.length) ghSay('Everything here is up to date.');
