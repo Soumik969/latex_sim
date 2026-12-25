@@ -38,7 +38,8 @@ const p = await (await b.newContext()).newPage();
 const errs = [];
 p.on('pageerror', (e) => errs.push(e.message));
 p.on('console', (m) => { if (m.type() === 'error' && !/favicon|ERR_BLOCKED_BY_CLIENT/.test(m.text())) errs.push(m.text()); });
-await p.goto(SITE);
+// a slow line is not a broken site: three patient tries
+for (let i = 1; ; i++) { try { await p.goto(SITE, { timeout: 60000 }); break; } catch (e) { if (i === 3) { problems.push(`the page does not load: ${e.message.split('\n')[0]}`); break; } await sleep(5000); } }
 await p.waitForTimeout(6000);
 const view = await p.evaluate(() => [...document.querySelectorAll('.view')].find((v) => !v.classList.contains('hidden'))?.id);
 if (view !== 'view-login') problems.push(`expected the sign-in page, got ${view}`);
