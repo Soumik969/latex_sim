@@ -8,17 +8,16 @@
 //   node night/redesign/preview.mjs publish "Piece 1: ..."   builds, copies the site to next/ on main, commits, pushes
 //   node night/redesign/preview.mjs check                    waits for GitHub Pages, then opens the preview AND today's site
 //
-// The second copy of main lies outside this folder ("open" prints where). Edit night/QUEUE.md and the night report THERE:
+// The second copy of main lies in the folder .main (git ignores it). Edit night/QUEUE.md and the night report THERE:
 // "publish" sends them along with the preview.
 import { execFileSync, execSync } from 'node:child_process';
 import { appendFileSync, cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const R = fileURLToPath(new URL('../../', import.meta.url));
-const MAIN = process.env.TT_MAIN || join(tmpdir(), 'textogether-main');
+const MAIN = process.env.TT_MAIN || join(R, '.main');
 const SITE = process.env.TT_SITE || 'https://soumik969.github.io/latex_sim/';
 const BRANCH = 'claude/redesign';
 const FILES = ['index.html', 'style.css', 'favicon.svg', 'firebase-config.js', 'dist', 'templates', 'icons', 'fonts', 'img']; // no sw.js, no manifest

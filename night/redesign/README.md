@@ -24,6 +24,7 @@ everything needed to build it. Read this page once per run, then only the file o
 - **Today's site** (the files in the root of `main`) must not change at all until the owner says switch. People use it every day.
 - **The preview** is https://soumik969.github.io/latex_sim/next/ with the same accounts and the same real projects. It is built on the
   branch `claude/redesign`; `preview.mjs` copies the finished site into `next/` on `main` and refuses to touch anything else.
+- The folder `next/` is that copy. Only `preview.mjs` writes it. Never edit it by hand, and leave it out when you search the code.
 
 Because both work on the same real projects, the redesign may **never**:
 1. change `firestore.rules`, `server/`, `firebase-config.js`, `sw.js` or `manifest.webmanifest`;
@@ -37,7 +38,7 @@ Because both work on the same real projects, the redesign may **never**:
 
 ## One piece, step by step
 ```bash
-node night/redesign/preview.mjs open            # branch ready, newest main merged in; prints where the second copy of main is
+node night/redesign/preview.mjs open            # branch ready, newest main merged in; a second copy of main lies in .main/
 node night/tests/build.mjs                      # the test site, built from the branch (fake Firebase, invented people)
 node night/redesign/shots.mjs take before       # photos of all screens before you start
 ```
@@ -59,8 +60,8 @@ node night/redesign/beside.mjs night/redesign/shots/review.png 1440x900 "editor.
    look at 390, 820, 1100 and 1920 wide, a very long project name, 0 items and 200 items (`night/tests/stub.mjs` makes the invented data; `?empty`,
    `?login` and `?verify` in the address change it, add what you need).
 5. Do it once with the keyboard only, and tick the lines of `KEEP.md` that the piece touches (in `PROGRESS.md`).
-6. `npm run build`, `git add -A`, commit, push the branch. In the second copy of `main`: set the row in `night/QUEUE.md`, write the
-   report. Then:
+6. `npm run build`, `git add -A`, commit, push the branch. In the second copy of `main`: set the row in `.main/night/QUEUE.md`, write the
+   report in `.main/night/reports/`. Then:
 ```bash
 node night/redesign/preview.mjs publish "Piece 1: One look"
 node night/redesign/preview.mjs check           # waits for GitHub Pages; opens the preview and today's site
