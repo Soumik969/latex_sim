@@ -8,7 +8,7 @@ ok('deleted projects are not in All', !n.includes('Old poster draft') && !n.incl
 ok('after 31 days they are gone for good, by themselves', (await p.evaluate(() => window.__d || [])).includes('projects/p8'));
 await p.click('#dash-nav [data-f=trash]'); n = await names();
 ok('Trash lists only my own', n.length === 1 && n[0] === 'Old poster draft', n);
-ok('it says how long it stays', /3 days ago\s*Gone in 27 days/.test(await row('Old poster draft').locator('.when').innerText()), await row('Old poster draft').locator('.when').innerText());
+ok('it says how long it stays', /3 days ago\s*Gone in 27 days/.test(await row('Old poster draft').locator('.when').textContent()), await row('Old poster draft').locator('.when').textContent());
 ok('and explains the 30 days', /30 days/.test(await p.innerText('#dash-note')));
 await row('Old poster draft').locator('.nm').click(); await p.waitForTimeout(80);
 ok('nothing opens from the Trash, its menu does', (await p.locator('.menu [data-act]').allInnerTexts()).map((x) => x.trim()).join('|') === 'Restore|Download as .zip|Delete forever…' && !p.url().includes('/p/'), await p.locator('.menu [data-act]').allInnerTexts());

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "rm -rf dist && esbuild src/app.js --bundle --minify --format=esm --splitting --target=es2020 --outdir=dist --entry-names=[name] --chunk-names=chunk-[hash] && cp node_modules/pdfjs-dist/build/pdf.worker.min.mjs dist/ && mkdir -p dist/katex/fonts && cp node_modules/katex/dist/katex.min.css dist/katex/ && cp node_modules/katex/dist/fonts/*.woff2 dist/katex/fonts/ && node scripts/stamp.mjs",
+    "build": "rm -rf dist && esbuild src/app.js --bundle --minify --format=esm --splitting --target=es2020 --outdir=dist --entry-names=[name] --chunk-names=chunk-[hash] && node scripts/worker.mjs && mkdir -p dist/katex/fonts && cp node_modules/katex/dist/katex.min.css dist/katex/ && cp node_modules/katex/dist/fonts/*.woff2 dist/katex/fonts/ && node scripts/stamp.mjs",
     "watch": "esbuild src/app.js --bundle --format=esm --splitting --target=es2020 --outdir=dist --entry-names=[name] --chunk-names=chunk-[hash] --watch"
   },
   "devDependencies": {

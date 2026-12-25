@@ -37,7 +37,7 @@ await p.goto('http://127.0.0.1:8080/#/p/demo'); await p.waitForTimeout(1500);
 const stored = () => p.evaluate(() => (window.__s || []).filter(([x, d]) => /\/files\//.test(x) && d.binary).map(([x, d]) => ({ path: x, name: d.name, fig: d.fig, size: d.size })));
 
 // not running
-await p.click('#btn-fig'); await p.click('#fig-mine'); await p.waitForTimeout(700);
+await p.click('#btn-fig'); await p.click('#fig-mine'); await p.waitForTimeout(100); ok('it says that it is looking, or knows already', await p.isVisible('#mine-wait') || await p.isVisible('#mine-none')); await p.waitForSelector('#mine-none', { timeout: 8000 });
 ok('says how to start the gallery', await p.isVisible('#mine-none') && (await p.innerText('#mine-none .cmdline')).trim() === 'python -m figkeep gallery' && !await p.isVisible('#mine-some'));
 await start();
 await p.click('#mine-again'); await p.waitForTimeout(700);

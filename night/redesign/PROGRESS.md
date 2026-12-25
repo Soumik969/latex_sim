@@ -31,6 +31,14 @@ The next run reads this first. Keep it short and true: what works, what is half 
   their own duration in that rule now, and `theme.mjs` counts the blinks.
 - 2026-12-25, live: nothing waits for the answer of the server any more where the browser keeps the change anyway (`soon` in `src/base.js`): Trash and its
   Undo, a new file, resolving a comment, replacing everywhere. `slowline.mjs` tests a slow line, no connection, and a server that says no.
+- 2026-12-25: tested in Firefox 162 and WebKit 27.2 (Safari's engine) too. `TT_BROWSER=firefox node night/redesign/test.mjs`, or `webkit`, after
+  `npx playwright-core install firefox webkit` in `night/tests` (about 200 MB; set `PLAYWRIGHT_BROWSERS_PATH` to keep them out of the way). What was found:
+  - Safari types into the text also when a file in the list or a menu has the focus: `beforeinput` stops that (`src/editor.js`).
+  - pdf.js: the `legacy` build plus `Promise.withResolvers`, or older iPhones only get the browser's own viewer. At most 16 million dots per page on touch devices.
+  - Firefox does not draw the blur behind menus on every computer: they are solid there. `field-sizing: content` lines the choices up.
+  - Safari blocks `http://127.0.0.1` from the site, so the compiler on one's own computer cannot work there: the site says so.
+  - An iPhone's keyboard lies over the page: the editor ends above it (`keyRow`). Tested with an imitated keyboard, not yet on a real phone.
+  - These test builds never draw blur, and Playwright's Firefox cannot play a phone (`isMobile`).
 - 2026-12-25: `server/server.js` ends LaTeX when the browser hangs up (Stop, or a closed page) and puts LaTeX's notes back as they were. `serverstop.mjs` tests it
   with real LaTeX. It works once the owner has installed it: on the server and in the compiler on their own computer.
 - 2026-12-25: the preview at `next/` becomes a small page that forwards to the real address after the switch (`forward.html`).

@@ -47,6 +47,8 @@ other run can see you. Push the report again after every item (it is part of eac
    c. Test (fake Firebase, no real data) in `night/tests`:
       - `node night/redesign/test.mjs` from the repo root, in two to three minutes: it builds the test site, starts the server, runs every test and
         stops the server. While working: `node night/redesign/test.mjs --once <names>`. All tests must pass before anything is published.
+      - After a bigger change of the page also in Safari's engine and Firefox: `TT_BROWSER=webkit node night/redesign/test.mjs`, `TT_BROWSER=firefox …` (first
+        lines of `night/tests/browser.mjs`). The cloud machine cannot download them; say so in the report then.
       - The tests share `night/tests/kit.mjs` (a box of the browser counts as a mistake) and the stand-in database `night/tests/stub.mjs`, which
         behaves like the real one: a write is heard at once with empty time stamps, and again when the server has answered.
       - Write a new test file for the item in the same style, add its name under "Tests added" in QUEUE.md and to `TESTS` in

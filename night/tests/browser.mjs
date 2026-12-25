@@ -1,6 +1,7 @@
 // Which browser the tests use: Microsoft Edge on Windows; elsewhere a Chromium that is already installed
 // (the cloud machine has one in /opt/pw-browsers and blocks Playwright's own download), else Playwright's own.
-import { chromium } from 'playwright-core';
+// Another engine: TT_BROWSER=firefox or TT_BROWSER=webkit (Safari's), after `npx playwright-core install firefox webkit` in this folder.
+import { chromium, firefox, webkit } from 'playwright-core';
 import { existsSync, readdirSync } from 'node:fs';
 
 function installedChromium() {
@@ -13,6 +14,14 @@ function installedChromium() {
   return undefined;
 }
 
-export const launch = () => chromium.launch(process.platform === 'win32'
-  ? { channel: 'msedge', headless: true }
-  : { headless: true, executablePath: installedChromium() });
+export const ENGINE = process.env.TT_BROWSER || 'chromium';
+export async function launch() {
+  const other = { firefox, webkit }[ENGINE];
+  if (!other) return chromium.launch(process.platform === 'win32' ? { channel: 'msedge', headless: true } : { headless: true, executablePath: installedChromium() });
+  const b = await other.launch({ headless: true });
+  if (ENGINE === 'firefox') { // it cannot play a phone: a narrow window with touch has to do
+    const make = b.newContext.bind(b);
+    b.newContext = ({ isMobile, ...o } = {}) => make(o);
+  }
+  return b;
+}

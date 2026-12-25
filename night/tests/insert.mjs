@@ -23,7 +23,7 @@ const put = (s, k = 0) => p.evaluate(([s, k]) => { const v = window.__t.P().view
 ok('figure and table buttons', await p.isVisible('#btn-fig') && await p.isVisible('#btn-tab'));
 // figure
 await put('\\section{Model}'); await p.click('#btn-fig'); await p.waitForTimeout(200);
-ok('dialog opens with the project picture', await p.isVisible('#ins-dlg') && (await p.innerText('#fig-pick')).includes('figures/stability.png'));
+ok('dialog opens with the project picture', await p.isVisible('#ins-dlg') && (await p.textContent('#fig-pick')).includes('figures/stability.png'));
 ok('label suggested', await p.inputValue('#ins-label') === 'fig:stability');
 await p.fill('#ins-caption', 'Stability diagram'); await p.selectOption('#fig-width', '0.5');
 await p.click('#ins-form button.go'); await p.waitForTimeout(200);
@@ -43,7 +43,7 @@ ok('table inserted', d.includes('\\caption{Gate voltages}') && d.includes('Gate 
 // pasted from a spreadsheet
 await put('\\section{Conclusion}'); await p.click('#btn-tab'); await p.waitForTimeout(200);
 await p.focus('#tb-grid .tb-cell[data-r="0"][data-c="0"]');
-await p.evaluate(() => { const el = document.querySelector('#tb-grid .tb-cell'); const dt = new DataTransfer(); dt.setData('text/plain', 'Sample\tT (K)\tError\nA\t4.2\t5%\nB\t77\t1%\nC\t300\t0.5%\n'); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); });
+await p.evaluate(() => { const el = document.querySelector('#tb-grid .tb-cell'); const dt = new DataTransfer(); dt.setData('text/plain', 'Sample\tT (K)\tError\nA\t4.2\t5%\nB\t77\t1%\nC\t300\t0.5%\n'); const ev = new Event('paste', { bubbles: true, cancelable: true }); Object.defineProperty(ev, 'clipboardData', { value: dt }); el.dispatchEvent(ev); });
 await p.waitForTimeout(200);
 ok('paste fills and resizes the grid', await p.locator('#tb-grid .tb-cell').count() === 12 && await p.inputValue('#tb-grid .tb-cell[data-r="3"][data-c="1"]') === '300', await p.locator('#tb-grid .tb-cell').count());
 ok('size boxes follow', await p.inputValue('#tb-rows') === '4' && await p.inputValue('#tb-cols') === '3');

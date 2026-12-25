@@ -17,6 +17,7 @@ A free, collaborative LaTeX editor for your team, hosted on **GitHub Pages**: ht
 - **From my figures**: take plots from figkeep, a program that keeps your Python figures on your own computer. The PDF goes into `figures/`; when you make the plot again, the file is marked and one click brings the new version under the same name.
 - **Save status** at the top ("Saved", "Saving…", "Offline: changes are kept on this device").
 - Spell check, **grammar check** (LanguageTool), word count, light and dark (or like your computer), **choice of editor font** and size, **Vim** keybindings, find & replace.
+- Works in Chrome, Edge, Firefox and Safari, from versions of 2023 on. (Safari does not let websites use the compiler on your own computer; everything else works there.)
 - Works on **phones** and tablets: one view at a time (Files, Source, PDF), menus that come up from below, and a row of LaTeX keys above the keyboard.
 
 **Compiling**

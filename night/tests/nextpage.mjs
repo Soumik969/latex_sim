@@ -2,7 +2,7 @@
 // change them, must not register for offline use, and sends people to the normal address. Needs: node build.mjs.
 import http from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
-import { launch } from './browser.mjs';
+import { ENGINE, launch } from './browser.mjs';
 let bad = 0;
 const ok = (n, v, x = '') => { if (!v) bad++; console.log((v ? 'ok   ' : 'FAIL ') + n, v ? '' : x); };
 const S = import.meta.dirname + '/site', T = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', webmanifest: 'application/manifest+json' };
@@ -14,7 +14,9 @@ const srv = http.createServer((q, r) => {
 await new Promise((res) => srv.listen(8095, '127.0.0.1', res));
 const U = 'http://127.0.0.1:8095/latex_sim/', b = await launch(), c = await b.newContext({ viewport: { width: 1300, height: 850 } }), p = await c.newPage();
 p.on('pageerror', (e) => { bad++; console.log('ERR', e.message); });
-await c.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:8095' });
+// only Chromium lets a test read the clipboard; elsewhere the page's own copying is listened to
+if (ENGINE === 'chromium') await c.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:8095' });
+else await p.addInitScript(() => { let t = ''; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (x) => { t = x; }, readText: async () => t } }); });
 await p.addInitScript(() => { if (!sessionStorage.seeded) { sessionStorage.seeded = 1; localStorage.setItem('tt-sort', 'name'); localStorage.setItem('tt-compiler', ''); } });
 await p.goto(`${U}next/`); await p.waitForTimeout(1200);
 const mem = () => p.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => !k.startsWith('next-')).sort()));

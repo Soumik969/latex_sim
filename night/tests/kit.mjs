@@ -1,5 +1,6 @@
 // What all browser tests share. The test server (serve.mjs) has to run; test.mjs in night/redesign starts it.
-import { launch } from './browser.mjs';
+import { ENGINE, launch } from './browser.mjs';
+export { ENGINE };
 export const B = 'http://127.0.0.1:8080/';
 let bad = 0, browser = null;
 export const ok = (n, v, x = '') => { if (!v) bad++; console.log((v ? 'ok   ' : 'FAIL ') + n, v ? '' : typeof x === 'string' ? x : JSON.stringify(x)); };

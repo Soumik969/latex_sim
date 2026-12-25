@@ -862,6 +862,12 @@ function renderFiles() {
   if (key) $(key, tree)?.focus({ preventScroll: true });
 }
 const afterTree = () => { if (treeLater) renderFiles(); };
+// Safari types into the text also when something else has the focus, such as a file in the list or a menu: the letters would land in the paper.
+edView.addEventListener('beforeinput', (e) => {
+  const text = e.target.closest?.('.cm-content');
+  if (text && !text.contains(document.activeElement) && e.inputType !== 'insertFromDrop') { e.preventDefault(); e.stopPropagation(); }
+}, true);
+
 const saveOpenFolders = () => store.setItem(`tt-open-${P.pid}`, JSON.stringify([...P.openFolders]));
 const filesIn = (folder) => [...P.files.values()].filter((F) => F.name === folder || F.name.startsWith(`${folder}/`));
 const nameTaken = (n, but = null) => [...P.files.values()].some((G) => G.name === n && G.fid !== but && !P.gone.has(G.fid));
@@ -1000,6 +1006,7 @@ tree.addEventListener('keydown', (e) => {
   if (e.key === 'F10' && e.shiftKey) { e.preventDefault(); return fileMenu(li); }
   if (go) { e.preventDefault(); go(); return; }
   if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) { // typing jumps to a name
+    e.preventDefault();
     typed = Date.now() - typedAt > 700 ? e.key : typed + e.key; typedAt = Date.now();
     const x = $$('li[role]', tree).find((y) => $('.fname', y).textContent.toLowerCase().startsWith(typed.toLowerCase()));
     if (x) { oneStop(tree, 'li[role]', x); x.focus(); }
@@ -1304,10 +1311,17 @@ row.addEventListener('click', (e) => {
   if (k === '\\') startCompletion(v);
 });
 function keyRow() {
-  const vv = visualViewport, low = isPhone() && isTouch() && P?.view?.hasFocus && !P.readOnly, open = low && (!vv || innerHeight - vv.height > 120 || innerHeight < screen.height * 0.7);
+  const vv = visualViewport, covered = vv && isTouch() ? Math.round(innerHeight - vv.height) : 0, typing = isTouch() && P?.view?.hasFocus && !P.readOnly;
+  const open = typing && isPhone() && (!vv || covered > 120 || innerHeight < screen.height * 0.7);
   row.classList.toggle('hidden', !open);
   document.body.classList.toggle('typing-low', !!open);
-  if (open && vv) row.style.bottom = `${Math.max(0, innerHeight - vv.height - vv.offsetTop)}px`;
+  // The keyboard of an iPhone or iPad lies over the page and does not make it smaller: the editor ends above it then,
+  // so that the top bar stays and the line that is being typed can be seen
+  const high = typing && covered > 120 ? `${Math.round(vv.height)}px` : '', now = edView.style.height !== high;
+  edView.style.height = high;
+  if (high && vv.offsetTop > 0) scrollTo(0, 0);
+  if (open && vv) row.style.bottom = `${Math.max(0, covered - (high ? 0 : vv.offsetTop))}px`;
+  if (high && now) requestAnimationFrame(() => P?.view?.dispatch({ effects: EditorView.scrollIntoView(P.view.state.selection.main.head, { y: 'nearest', yMargin: 24 }) }));
 }
 visualViewport?.addEventListener('resize', keyRow);
 visualViewport?.addEventListener('scroll', keyRow);
@@ -1460,7 +1474,9 @@ const compilerUrl = () => (store.getItem('tt-compiler') ?? window.COMPILER_URL ?
 // "This computer": the same compile server, run by the person themself (server/start-local); only compiling goes there
 const localUrl = () => (store.getItem('tt-local-url') || 'http://127.0.0.1:4790').trim().replace(/\/+$/, '');
 const useLocal = () => !!settings.localCompile;
-const LOCAL_DOWN = 'The compiler on this computer is not running. Start it, or choose the server in the details beside Compile.';
+// Safari does not let a website reach a program on the same computer; every other browser does
+const NO_LOCAL = /^((?!chrome|chromium|crios|edg|fxios|android).)*safari/i.test(navigator.userAgent) ? 'Safari does not let websites use the compiler on this computer' : '';
+const LOCAL_DOWN = NO_LOCAL ? `${NO_LOCAL}. Chrome, Edge and Firefox do. Or choose the server in the details beside Compile.` : 'The compiler on this computer is not running. Start it, or choose the server in the details beside Compile.';
 // fetch, or XMLHttpRequest when the caller wants to know when the upload has finished (fetch can't tell)
 function xhrFetch(url, { method = 'GET', body, headers = {}, signal }, onUploaded) {
   return new Promise((resolve, reject) => {
@@ -1502,7 +1518,7 @@ async function compileOnServer(mode, j) {
   } catch (e) {
     if (!e.network || !compilerUrl()) throw e;
     // never silent: a fallback to the (much slower) server is shown every time, with the reason
-    toast('The compiler on this computer does not answer, so the server compiles this, which is much slower. Is its window still open?', 12000); // the reason stands in the details
+    toast(NO_LOCAL ? `${NO_LOCAL}, so the server compiles this. Chrome, Edge and Firefox can use it.` : 'The compiler on this computer does not answer, so the server compiles this, which is much slower. Is it still running?', 12000); // the reason stands in the details
     await compileVia(compilerUrl(), mode, j);
     if (P?.lastTiming) { P.lastTiming.fellBack = e.why || e.message; renderCC(); }
   }
@@ -2345,7 +2361,10 @@ async function askGallery() {
 }
 async function openMine() {
   openSheet($('#mine-dlg'));
+  $('#mine-wait').classList.toggle('hidden', !!mine.list);
+  if (!mine.list) { $('#mine-none').classList.add('hidden'); $('#mine-again').classList.add('hidden'); }
   const list = await askGallery();
+  $('#mine-wait').classList.add('hidden');
   $('#mine-none').classList.toggle('hidden', !!list);
   $('#mine-again').classList.toggle('hidden', !!list);
   $('#mine-some').classList.toggle('hidden', !list);
@@ -3168,7 +3187,7 @@ function renderSettings() {
           <li>Install <a href="https://nodejs.org/" target="_blank" rel="noopener">Node.js</a> (LTS).</li>
           <li><a href="https://github.com/Soumik969/latex_sim/archive/refs/heads/main.zip">Download the compiler program</a> and unzip it anywhere. Your projects stay online.</li>
           <li>In the folder <code>server</code>, double-click <b>start-local.cmd</b> (Windows) or <b>start-local.command</b> (Mac: right-click, Open the first time). On Linux run <code>./start-local.sh</code>. Leave its window open, or start it with the computer: <b>autostart-on.cmd</b> (Windows).</li>
-          <li>Switch it on above. If the browser asks whether this site may use apps on this device, choose Allow.</li></ol></details></div>
+          <li>Switch it on above. If the browser asks whether this site may use apps on this device, choose Allow. Safari does not allow this at all.</li></ol></details></div>
       <div class="grp">${rowOf('Compile server', 'Used when this computer does not compile', `<span class="fldw"><input type="text" id="set-server" class="fld" placeholder="Empty: texlive.net, free" value="${esc(compilerUrl())}" autocomplete="off" autocapitalize="off" spellcheck="false"></span>`)}<div class="stt" id="server-status"></div></div>
       <div class="grp"><div><span class="grow">Way of talking to texlive.net<small>Only if compiling there fails in a strange way</small></span><button type="button" class="btn sm" id="set-reset-compiler">Reset</button></div></div>`,
     keys: () => { const at = SHORT.indexOf(null), part = (l) => `<div class="grp keysl">${l.map(([what, k]) => `<div><span class="grow">${what}</span><span class="kbd">${esc(KEY(k))}</span></div>`).join('')}</div>`; return part(SHORT.slice(0, at)) + part(SHORT.slice(at + 1)); },
@@ -3214,7 +3233,7 @@ function wireSettings() {
   const status = (id, tone, text) => { const x = $(id); if (x) { x.className = `stt ${tone}`; x.textContent = text; } };
   if ($('#local-status') && useLocal()) {
     status('#local-status', '', 'Looking for it…');
-    localHealth().then((h) => (h ? status('#local-status', 'ok', `Running on this computer${h.tex ? `: ${h.tex.replace(/^This is /, '')}` : ''}`) : status('#local-status', 'err', 'Not found on this computer. Start it as described below. If it is running, allow this site to use apps on this device (the icon at the left of the address bar).')));
+    localHealth().then((h) => (h ? status('#local-status', 'ok', `Running on this computer${h.tex ? `: ${h.tex.replace(/^This is /, '')}` : ''}`) : status('#local-status', 'err', NO_LOCAL ? `${NO_LOCAL}. Open this page in Chrome, Edge or Firefox for that.` : 'Not found on this computer. Start it as described below. If it is running, allow this site to use apps on this device (the icon at the left of the address bar).')));
   }
   const checkServer = async () => {
     const u = compilerUrl();

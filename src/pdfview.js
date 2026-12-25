@@ -4,7 +4,9 @@ import { store } from './store.js';
 let pdfjs = null;
 async function lib() {
   if (!pdfjs) {
-    pdfjs = await import('pdfjs-dist');
+    // iPhones up to iOS 17.3 do not have this one, and pdf.js expects it
+    Promise.withResolvers ||= function withResolvers() { let resolve, reject; const promise = new this((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
+    pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs'); // the version for browsers that are a year or two old: many phones are
     pdfjs.GlobalWorkerOptions.workerSrc = new URL('./pdf.worker.min.mjs', import.meta.url).href;
   }
   return pdfjs;
@@ -97,7 +99,9 @@ export class PdfView {
     const page = await doc.getPage(Number(div.dataset.page));
     if (doc !== this.doc) return;
     const scale = Number(div.dataset.scale);
-    const dpr = window.devicePixelRatio || 1;
+    const css = page.getViewport({ scale });
+    // an iPhone or iPad shows nothing at all when a picture has more than 16 million dots: a zoomed page gets a little less sharp instead
+    const dpr = Math.min(window.devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? Math.sqrt(16e6 / (css.width * css.height)) : 9);
     const vp = page.getViewport({ scale: scale * dpr });
     const canvas = document.createElement('canvas');
     canvas.width = vp.width;
@@ -105,7 +109,8 @@ export class PdfView {
     canvas.style.width = '100%';
     canvas.style.height = '100%';
     div.appendChild(canvas);
-    await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp, canvas }).promise;
+    // a newer PDF came while this page was being drawn: it is not needed any more
+    try { await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp, canvas }).promise; } catch (e) { if (doc !== this.doc || e?.name === 'RenderingCancelledException') return; throw e; }
     if (doc !== this.doc) return;
     const cssVp = page.getViewport({ scale });
     div.style.setProperty('--total-scale-factor', String(scale));
