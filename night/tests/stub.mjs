@@ -18,7 +18,7 @@ const auth = { get currentUser() { return now1; } };
 const enter = (u) => { now1 = u; told?.(u); };
 const fail = (code) => { throw Object.assign(new Error(code), { code }); };
 export const getAuth = () => auth;
-export const onAuthStateChanged = (a, f) => { told = f; setTimeout(() => f(now1), 50); return () => {}; };
+export const onAuthStateChanged = (a, f) => { told = f; setTimeout(() => f(now1), Number(H.get('auth') || 50)); return () => {}; }; // ?auth=900: it takes a while until it is known who is here
 export const signInWithPopup = async () => { (window.__auth ||= []).push('google'); await wait(150); if (window.__popup) fail(window.__popup); enter(user); };
 export const signInWithEmailAndPassword = async (a, e, p) => { (window.__auth ||= []).push(`in ${e}`); await wait(150); if (p !== 'right-word') fail('auth/invalid-credential'); enter(user); };
 export const createUserWithEmailAndPassword = async (a, e) => { (window.__auth ||= []).push(`new ${e}`); await wait(150); if (e.startsWith('taken')) fail('auth/email-already-in-use'); user.emailVerified = false; user.email = e; setTimeout(() => enter(user), 0); return { user }; };

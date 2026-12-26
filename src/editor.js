@@ -213,7 +213,7 @@ async function applyFont() {
 // ---------- Opening and closing a project ----------
 const HEARTBEAT = 60_000;
 export function openProject(pid) {
-  if (P && P.pid === pid) { show('editor'); return; }
+  if (P && P.pid === pid) { show('editor'); if (P.files.size) setTimeout(takeSent, 60); return; }
   closeProject();
   show('editor');
   try { store.setItem('tt-recent', JSON.stringify([pid, ...JSON.parse(store.getItem('tt-recent') || '[]').filter((x) => x !== pid)].slice(0, 12))); } catch { /* only the order of a list */ }
@@ -313,7 +313,7 @@ function startProjectListeners(p) {
     }
     renderFiles();
     renderCC();
-    if (handOver.put?.pid === pid) { const x = handOver.put; handOver.put = null; setTimeout(() => { if (P === p) offerPlace(x); }, 60); }
+    setTimeout(takeSent, 60);
   }, () => {}));
 
   // presence: a heartbeat every minute; people seen in the last 2 minutes count as online
@@ -378,7 +378,7 @@ function updatePresence() {
 }
 
 export function closeProject() {
-  endPut();
+  puts = []; drawPut();
   if (!P) return;
   const p = P;
   job?.ctl.abort();
@@ -2347,7 +2347,7 @@ $('#ins-form').addEventListener('submit', (e) => {
     block = buildTable({ cells: ins.cells, header: $('#tb-head').checked, caption: $('#ins-caption').value, label: $('#ins-label').value.trim() });
     note = ensurePackage('booktabs');
   }
-  if (put?.kind === 'figure' && ins.kind === 'figure' && $('#fig-pick').value === put.name) put.done = true; // what the notes app sent has its place now
+  if (puts[0]?.kind === 'figure' && ins.kind === 'figure' && $('#fig-pick').value === puts[0].name) puts[0].done = true; // what the notes app sent has its place now
   insDlg.close();
   const { from, to } = v.state.selection.main, pre = from > v.state.doc.lineAt(from).from ? '\n' : '', text = `${pre}${block}\n`;
   v.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length }, scrollIntoView: true, userEvent: 'input' });
@@ -2358,21 +2358,33 @@ $('#ins-cancel').onclick = () => insDlg.close();
 
 // ---------- Something from the notes app: it goes where the cursor is put ----------
 const putBar = $('#put-bar');
-let put = null;
-const endPut = () => { put = null; putBar.classList.add('hidden'); };
-function offerPlace(x) {
-  if (P.readOnly) return;
-  if (x.name) for (const F of P.files.values()) if (F.name === x.name && x.kind === 'text') selectFile(F.fid);
-  if (x.open) return; // a complete document: it is open now
-  if (x.kind === 'text' || P.files.get(P.active)?.binary) selectFile(P.meta.mainFile);
-  showSource();
-  put = x;
-  $('span', putBar).textContent = `${isTouch() ? 'Tap' : 'Click'} where the ${x.kind} belongs, then press Insert`;
-  putBar.classList.remove('hidden');
+let puts = []; // several can be sent one after the other: each waits until the one before has its place
+function drawPut() {
+  const x = puts[0];
+  putBar.classList.toggle('hidden', !x);
+  if (x) $('span', putBar).textContent = `${isTouch() ? 'Tap' : 'Click'} where ${puts.length > 1 && x.name ? x.name.split('/').pop() : `the ${x.kind}`} belongs, then press Insert`;
 }
-$('.ib', putBar).onclick = () => { const { kind, name } = put; endPut(); toast(kind === 'equation' ? 'The equation was not inserted' : `${name.split('/').pop()} stays in the project`); };
+const endPut = () => { puts.shift(); drawPut(); };
+function takeSent() {
+  if (!P?.meta || !handOver.put.length) return;
+  const mine = handOver.put.filter((x) => x.pid === P.pid);
+  handOver.put = [];
+  if (P.readOnly) return;
+  const was = P.active;
+  for (const x of mine) {
+    if (x.kind === 'text') for (const F of P.files.values()) if (F.name === x.name) selectFile(F.fid); // it gets a tab
+    if (!x.open) puts.push(x); // a complete document is only opened
+  }
+  if (mine.some((x) => !x.open)) { // back to the text where it belongs
+    const F = P.files.get(was);
+    if (!F?.ytext || P.active !== was) selectFile(F?.ytext ? was : P.meta.mainFile);
+    showSource();
+  }
+  drawPut();
+}
+$('.ib', putBar).onclick = () => { const { kind, name } = puts[0]; endPut(); toast(kind === 'equation' ? 'The equation was not inserted' : `${name.split('/').pop()} stays in the project`); };
 $('.btn', putBar).onclick = () => {
-  const v = P?.view, x = put;
+  const v = P?.view, x = puts[0];
   if (!v || !x) return toast('Open a text file first.');
   const { from, to } = v.state.selection.main, all = v.state.doc.toString(), begin = all.indexOf('\\begin{document}');
   if (begin >= 0 && from < begin + 16) return toast('Choose the place in the text first. It has to be below \\begin{document}.', 6000);
@@ -2385,7 +2397,7 @@ $('.btn', putBar).onclick = () => {
   v.focus();
   if (note) toast(note.trim(), 5000);
 };
-insDlg.addEventListener('close', () => { if (put?.done) endPut(); });
+insDlg.addEventListener('close', () => { if (puts[0]?.done) endPut(); });
 $('#btn-fig').onclick = () => openInsert('figure');
 $('#btn-tab').onclick = () => openInsert('table');
 

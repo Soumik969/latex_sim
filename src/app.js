@@ -15,10 +15,11 @@ import { showProjects, closeProjects, forget } from './projects.js';
 applyTheme();
 
 // ---------- Something may come from the owner's notes app (received.js) ----------
-let inbox = null;
+let inbox = null, known = false; // known: Firebase has said who is here, or that nobody is
+const withInbox = (f) => import('./received.js').then((m) => { inbox = m; return f(m); }).catch(() => {}), again = () => { if (known) route(); };
 let left = null;
 try { left = sessionStorage.getItem('tt-received'); } catch { /* not allowed here: nothing was kept */ }
-if (location.hash === '#from-notes' || left) import('./received.js').then((m) => { inbox = m; return m.start(route); }).catch(() => {});
+if (location.hash === '#from-notes' || left) withInbox((m) => m.start(again));
 
 // ---------- Which page ----------
 let E = null; // the editor, once it is there
@@ -66,9 +67,16 @@ async function route() {
   if (location.hash.match(/^#\/p\/([\w-]+)/)?.[1] !== pid || !user) return; // left again meanwhile
   closeProjects();
   E.openProject(pid);
+  inbox?.offer();
 }
-addEventListener('hashchange', route);
-onAuthStateChanged(auth, (u) => { if (!u || u.uid !== user?.uid) forget(); setUser(u); route(); });
+addEventListener('hashchange', (e) => {
+  if (location.hash !== '#from-notes') { route(); return; }
+  // sent into the tab that is open already: only the address has changed. It is put back, so the project and everything in it stays
+  const old = new URL(e.oldURL).hash;
+  history.replaceState(history.state, '', location.pathname + location.search + (old === '#from-notes' ? '' : old));
+  withInbox((m) => m.receive(again));
+});
+onAuthStateChanged(auth, (u) => { known = true; if (!u || u.uid !== user?.uid) forget(); setUser(u); route(); });
 
 // ---------- Signing in ----------
 let mode = 'in'; // 'in' or 'new' (creating an account)

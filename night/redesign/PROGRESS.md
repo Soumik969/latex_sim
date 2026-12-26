@@ -45,7 +45,8 @@ The next run reads this first. Keep it short and true: what works, what is half 
   (`src/covers.js`), so no new database rules were needed. A project without one is compiled quietly from the covers view, one at a time.
 - 2026-12-26: "Send to TeXTogether" from the owner's notes app (`src/received.js`, test `fromnotes`). The two pages talk with `postMessage` at the exact address
   `https://soumik-notes.github.io`; on one's own computer also `http://localhost:4870` (their test) and `:4880` (ours). Form: `{ texfig: 1, name, files, tex }`,
-  answers `{ texfig: 1, ready }` and `{ texfig: 1, got: true | false }`. Nothing is added by itself; the bar above the text asks for the place.
+  answers `{ texfig: 1, ready }` and `{ texfig: 1, got: true | false }`. Nothing is added by itself; the bar above the text asks for the place. The notes app
+  uses the tab name `textogether`, so a second figure comes into the open tab as a `hashchange`: the address is put back and the open project is not touched.
 - 2026-12-25: `server/server.js` ends LaTeX when the browser hangs up (Stop, or a closed page) and puts LaTeX's notes back as they were. `serverstop.mjs` tests it
   with real LaTeX. It works once the owner has installed it: on the server and in the compiler on their own computer.
 - 2026-12-25: the preview at `next/` becomes a small page that forwards to the real address after the switch (`forward.html`).

@@ -85,7 +85,7 @@ export const messagesCol = (pid) => collection(db, 'projects', pid, 'messages');
 export const tsMs = (t) => (t?.toMillis ? t.toMillis() : typeof t === 'number' ? t : Date.now());
 
 // what one page hands to the next: a project to open with Share showing, or with its name ready to be typed
-export const handOver = { share: null, name: null, put: null }; // put: something from the notes app that is waiting for its place (received.js)
+export const handOver = { share: null, name: null, put: [] }; // put: what the notes app sent and a project was chosen for (received.js)
 
 // ---------- People ----------
 export let user = null; // who is signed in

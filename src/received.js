@@ -31,7 +31,9 @@ export function checked(d) {
   if (typeof d.tex === 'string') { if (d.tex.length > 20000) return null; x.tex = d.tex.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim(); }
   return x.pdf || x.png || x.text != null || x.tex ? x : null;
 }
-function listen(who) { // gives what came, 'odd' when it was not understood, or null when nothing came in 30 seconds
+let stop = () => {};
+function listen(who) { // gives what came, 'odd' when it was not understood, null when nothing came in 30 seconds, 'newer' when the next one is expected already
+  stop('newer');
   return new Promise((done) => {
     let n = 0, timer = 0;
     const ask1 = () => FROM.forEach((o) => { try { who.postMessage({ texfig: 1, ready: true }, o); } catch { /* the other window is gone */ } });
@@ -42,42 +44,61 @@ function listen(who) { // gives what came, 'odd' when it was not understood, or 
       end(x || 'odd');
     };
     const end = (x) => { clearInterval(timer); removeEventListener('message', hear); done(x); };
+    stop = end;
     addEventListener('message', hear);
     timer = setInterval(() => (++n > 100 ? end(null) : ask1()), 300);
     ask1();
   });
 }
 
-// ---------- Kept in this browser until it is in a project: signing in may load the page again ----------
-// The number of it stands in this tab only, so nobody else gets it; what was never used goes after a day.
+// ---------- Kept for this tab until it is in a project: signing in may load the page again ----------
+// The memory of the tab is written at once and nobody else can see it. What is too large for it (a few MB) goes into the browser's
+// database under a number that only this tab knows; what was never used there goes after a day.
 const KEY = 'tt-received', DAY = 86400e3;
+const here = { get: () => { try { return sessionStorage.getItem(KEY); } catch { return null; } }, set: (v) => { try { if (v) sessionStorage.setItem(KEY, v); else sessionStorage.removeItem(KEY); return true; } catch { return false; } } };
+const toText = (b) => { let t = ''; for (let k = 0; b && k < b.length; k += 32768) t += String.fromCharCode(...b.subarray(k, k + 32768)); return b && btoa(t); };
+const toBytes = (t) => t && Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 async function kept(how, f) {
   const d = await new Promise((ok, no) => { const r = indexedDB.open('tt-received', 1); r.onupgradeneeded = () => r.result.createObjectStore('kept'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
   try { return await new Promise((ok, no) => { const t = d.transaction('kept', how), q = f(t.objectStore('kept')); t.oncomplete = () => ok(q?.result); t.onerror = t.onabort = () => no(t.error); }); } finally { d.close(); }
 }
-const here = { get: () => { try { return sessionStorage.getItem(KEY); } catch { return null; } }, set: (v) => { try { if (v) sessionStorage.setItem(KEY, v); else sessionStorage.removeItem(KEY); } catch { /* then only until the page is loaded again */ } } };
 let x = null, change = () => {};
 function keep() { // resolves when it is stored
+  const y = { ...x, png: x.pdf ? null : x.png }; // the picture was only for looking at it: it can be made from the PDF again
+  if (here.set(JSON.stringify({ ...y, pdf: toText(y.pdf), png: toText(y.png) }))) return Promise.resolve();
   const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-  here.set(id);
-  return kept('readwrite', (s) => { s.openCursor().onsuccess = (e) => { const c = e.target.result; if (c) { if (!(Date.now() - c.value.at < DAY)) c.delete(); c.continue(); } }; return s.put({ ...x, at: Date.now() }, id); }).catch(() => {});
+  here.set(null); here.set(id);
+  return kept('readwrite', (s) => { s.openCursor().onsuccess = (e) => { const c = e.target.result; if (c) { if (!(Date.now() - c.value.at < DAY)) c.delete(); c.continue(); } }; return s.put({ ...y, at: Date.now() }, id); }).catch(() => {});
 }
-function drop() { const id = here.get(); here.set(null); if (id) kept('readwrite', (s) => s.delete(id)).catch(() => {}); }
+async function fromBefore() {
+  const v = here.get();
+  if (!v) return null;
+  try { if (v[0] === '{') { const y = JSON.parse(v); return { ...y, pdf: toBytes(y.pdf), png: toBytes(y.png) }; } return await kept('readonly', (s) => s.get(v)) || null; } catch { return null; }
+}
+function drop() { const id = here.get(); here.set(null); if (id && id[0] !== '{') kept('readwrite', (s) => s.delete(id)).catch(() => {}); }
 
 /** Called once, when the page starts. again: draws the page anew when something has come. */
 export async function start(again) {
   change = again;
-  if (location.hash === '#from-notes') {
-    const got = window.opener ? await listen(window.opener) : 'none';
-    if (location.hash === '#from-notes') history.replaceState(history.state, '', location.pathname + location.search);
-    if (got === 'odd') toast('Your notes sent something that this page does not understand. Download it there and upload it here instead.', 9000);
-    if (got === null) toast('Nothing arrived from your notes. Send it there once more.', 9000);
-    if (!got || typeof got === 'string') return;
-    x = got;
-    await Promise.race([keep(), new Promise((r) => setTimeout(r, 2000))]); // from now on the page may be loaded again
-  } else x = await kept('readonly', (s) => s.get(here.get())).catch(() => null) || null;
-  if (x) change(); else here.set(null);
+  if (location.hash === '#from-notes') { await receive(again); return; }
+  x = await fromBefore();
+  if (x) show1(); else here.set(null);
 }
+/** Something is about to come, on the first load or into a tab that is open already. */
+export async function receive(again) {
+  change = again;
+  const got = window.opener ? await listen(window.opener) : 'none';
+  if (location.hash === '#from-notes') history.replaceState(history.state, '', location.pathname + location.search);
+  if (got === 'odd') toast('Your notes sent something that this page does not understand. Download it there and upload it here instead.', 9000);
+  if (got === null) toast('Nothing arrived from your notes. Send it there once more.', 9000);
+  if (!got || typeof got === 'string') return;
+  if (x) drop(); // the last one was not used
+  x = got;
+  await Promise.race([keep(), new Promise((r) => setTimeout(r, 4000))]); // from now on the page may be loaded again
+  show1();
+}
+const open1 = () => !!user && ['dash', 'editor'].some((v) => !$(`#view-${v}`).classList.contains('hidden'));
+const show1 = () => { if (open1()) offer(); else change(); };
 export const waiting = () => (x ? x.name : '');
 
 // ---------- Showing it, and choosing the project ----------
@@ -105,14 +126,14 @@ async function draw(box) {
   box.replaceChildren(i);
 }
 export async function offer() {
-  if (!x || sheet?.open || !user) return;
+  if (!x || !open1() || (sheet?.open && shown === x)) return;
   if (!sheet) build();
   const y = x;
   if (shown !== y) { shown = y; $('#got-show').replaceChildren(); draw($('#got-show')).catch(() => { $('#got-show').innerHTML = ic('image'); }); }
   $('#got-name').textContent = y.name;
   const pick = $('#got-pid'), go = $('#got-go');
   pick.innerHTML = '<option value="">Looking for your projects…</option>'; pick.disabled = go.disabled = true;
-  openSheet(sheet, { focus: '#got-pid', onClose: (how) => { if (how !== 'cancel' || !x) return; const z = x; x = null; drop(); toast('Nothing was added', 9000, { label: 'Show it again', run: () => { x = z; keep(); offer(); } }); } });
+  if (!sheet.open) openSheet(sheet, { focus: '#got-pid', onClose: (how) => { if (how !== 'cancel' || !x) return; const z = x; x = null; drop(); toast('Nothing was added', 9000, { label: 'Show it again', run: () => { x = z; keep(); offer(); } }); } });
   let list = [], last = [];
   try { last = JSON.parse(store.getItem('tt-recent') || '[]'); } catch { /* none yet */ }
   try { list = (await getDocs(query(collection(db, 'projects'), where('members', 'array-contains', myEmail())))).docs.map((d) => ({ id: d.id, ...d.data() })); } catch (e) { toast(niceError(e)); }
@@ -160,9 +181,8 @@ async function add() {
       if (kind === 'figure') await storeBinary(pid, ref, name, bytes);
       else { const b = writeBatch(db); b.set(ref, { name, created: serverTimestamp() }); b.set(doc(updatesCol(pid, ref.id)), { u: await yUpdateFor(y.text), t: serverTimestamp() }); await b.commit(); }
     }
-    handOver.put = { pid, kind, name, tex: y.tex, open: kind === 'text' && whole(y.text) };
-    x = null; drop();
-    sheet.close('done');
-    location.hash = `#/p/${pid}`;
+    handOver.put.push({ pid, kind, name, tex: y.tex, open: kind === 'text' && whole(y.text) });
+    if (x === y) { x = null; drop(); sheet.close('done'); } // or the next one has come meanwhile and stands there
+    if (location.hash === `#/p/${pid}`) change(); else location.hash = `#/p/${pid}`;
   } catch (e) { toast(niceError(e), 8000); } finally { go.classList.remove('busy'); }
 }
