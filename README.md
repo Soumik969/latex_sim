@@ -15,6 +15,7 @@ A free, collaborative LaTeX editor for your team, hosted on **GitHub Pages**: ht
 - **Autocomplete**: `\cite{` suggests keys from your `.bib` files, `\ref{` suggests labels, `\begin{` inserts whole environments (figure, table, align, …), plus about 150 commands, your own `\newcommand`s, file names and images.
 - **Paste or drop an image** straight into the editor: it's uploaded to `figures/` and a figure block is inserted.
 - **From my figures**: take plots from figkeep, a program that keeps your Python figures on your own computer. The PDF goes into `figures/`; when you make the plot again, the file is marked and one click brings the new version under the same name.
+- **From your notes**: the notes app of this site's owner has "Send to TeXTogether". A handwritten figure, an equation or a typed text opens here, is shown first, and goes into the project and place you choose.
 - **Save status** at the top ("Saved", "Saving…", "Offline: changes are kept on this device").
 - Spell check, **grammar check** (LanguageTool), word count, light and dark (or like your computer), **choice of editor font** and size, **Vim** keybindings, find & replace.
 - **Glass**: sidebars, menus and small controls let a little shine through. Clear, Tinted or Solid, in the menu of your account.
@@ -117,6 +118,7 @@ python3 -m http.server 8080   # then open http://localhost:8080
 ### How it works
 - `src/app.js` is the start (signing in, which page is shown), `src/projects.js` the projects page, and `src/editor.js` the editor, which is loaded only when it is needed. `src/ui.js` has the menus, sheets, names typed in place and Undo; `src/base.js` what all of them share. The editor uses CodeMirror 6, and Yjs (a CRDT) to merge edits. Each batch of edits is stored as a small update document in Firestore under `projects/<id>/files/<id>/updates`. Updates are periodically compacted into a single snapshot.
 - `firestore.rules` makes sure only signed-in users whose verified email is in a project's member list can read or write it, enforces roles (editors, commenters, viewers), and checks `config/access` (team access) before a project is created.
+- `src/received.js` takes what the notes app hands over (`…/#from-notes`, from window to window with `postMessage`). It listens to that one address only, reads the kind of a file from its content, and keeps what came in this browser (IndexedDB) until it is in a project.
 - `src/complete.js` (autocomplete), `src/grammar.js` (LanguageTool), `src/github.js` (GitHub sync through the REST API: only changed files are uploaded).
 - Compiling posts all project files to `https://texlive.net/cgi-bin/latexcgi`. The main file is renamed to `document.tex`, folders are flattened (`chapters/intro.tex` → `chapters__intro.tex`) with references rewritten to match, and images are converted in the browser into ASCII-only PDFs (`src/images.js`), because the service accepts text files only.
 - Comments and tracked changes are anchored with Yjs relative positions, so they stay attached to the right text while people edit.

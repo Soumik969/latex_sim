@@ -74,3 +74,12 @@ export function packageSpot(src) {
   const m = /\\documentclass(\[[^\]]*\])?\{[^}]*\}[^\n]*/.exec(src.replace(/(^|[^\\])%.*$/gm, (a, b) => b + ' '.repeat(a.length - b.length)));
   return m ? m.index + m[0].length : -1;
 }
+
+/** An equation on its own lines. What brings its own environment stays as it is; several lines get one that can hold them. */
+export function equationBlock(tex) {
+  const t = tex.trim();
+  if (/^\\begin\{(equation|align|gather|multline|flalign|alignat|eqnarray|displaymath|math)\*?\}/.test(t) || /^(\\\[|\$\$)/.test(t)) return t;
+  const top = t.replace(/\\begin\{([a-zA-Z*]+)\}[\s\S]*?\\end\{\1\}/g, ''); // line breaks inside a matrix or cases do not count
+  const inner = /\\\\/.test(top) ? `\\begin{${/(^|[^\\])&/.test(top) ? 'aligned' : 'gathered'}}\n${t}\n\\end{${/(^|[^\\])&/.test(top) ? 'aligned' : 'gathered'}}` : t;
+  return `\\begin{equation}\n${inner.split('\n').map((l) => `  ${l}`).join('\n')}\n\\end{equation}`;
+}

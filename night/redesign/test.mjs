@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { pool } from './site.mjs';
 
 const T = fileURLToPath(new URL('../tests/', import.meta.url));
-const TESTS = ['tpl', 'people', 'covers', 'slowline', 'dashtest', 'figures', 'widths', 'keep', 'insert', 'phone', 'compile', 'signin', 'sidebar', 'symbols', 'theme', 'find', 'tags', 'pwa', 'projver', 'trash', 'mathprev', 'mix', 'nextpage', 'serverstop', 'errs', 'previewsafe']; // the slowest first
+const TESTS = ['tpl', 'people', 'covers', 'fromnotes', 'slowline', 'dashtest', 'figures', 'widths', 'keep', 'insert', 'phone', 'compile', 'signin', 'sidebar', 'symbols', 'theme', 'find', 'tags', 'pwa', 'projver', 'trash', 'mathprev', 'mix', 'nextpage', 'serverstop', 'errs', 'previewsafe']; // the slowest first
 const once = process.argv.includes('--once'), only = process.argv.slice(2).filter((a) => a !== '--once'), list = (only.length ? only : TESTS).filter((n) => existsSync(`${T}${n}.mjs`) || console.log(`not here: ${n}.mjs (some tests exist only on the branch claude/redesign)`));
 const run = (f) => new Promise((done) => {
   const c = spawn(process.execPath, [f], { cwd: T }); let out = '';

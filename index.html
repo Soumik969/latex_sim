@@ -21,9 +21,9 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="favicon.svg?v=9dec9e2f">
-  <link rel="stylesheet" href="style.css?v=6478cf7d">
+  <link rel="stylesheet" href="style.css?v=8afe6b10">
   <script src="firebase-config.js"></script>
-  <script type="module" src="dist/app.js?v=4d6d734c"></script>
+  <script type="module" src="dist/app.js?v=b3cb4d53"></script>
 </head>
 <body class="ui">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="logo" viewBox="0 0 32 32"><path class="l1" d="M2.5 5H16v3.6h-2.6v14.8h2.8V26H6.6v-2.6h2.8V8.6H6l-.8 3.8H2.5z"/><path class="l2" d="M16 5h13.5v7.4h-2.7L26 8.6h-3.4v17.8h2.8V29h-9.6v-2.6h2.8V8.6H16z"/></symbol>
@@ -126,6 +126,7 @@
       <div class="two"><button type="button" id="btn-signup" class="btn plain">Create an account</button><button type="button" id="btn-reset" class="btn plain">Reset password</button></div>
       <button type="button" id="btn-login-back" class="btn plain back">Continue with Google instead</button>
     </form>
+    <p id="login-sent" class="free quiet" role="status"></p>
     <p id="login-note" class="er free" role="alert"></p>
     <img class="shot lt" src="img/editor-light.webp" alt="The TeXTogether editor: the source on the left, the finished page on the right" loading="lazy" width="1180" height="720">
     <img class="shot dk" src="img/editor-dark.webp" alt="" loading="lazy" width="1180" height="720">
@@ -234,6 +235,7 @@
               <button type="button" id="sync-to-pdf" class="ib" title="Show this line in the PDF"><svg class="i" aria-hidden="true"><use href="#i-open"/></svg></button>
             </div>
           </div>
+          <div id="put-bar" class="putb hidden" role="status"><span></span><button type="button" class="btn go">Insert</button><button type="button" class="ib" title="Close" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button></div>
           <div id="editor" class="editor"></div>
           <div id="statusbar" class="foot num"></div>
         </section>

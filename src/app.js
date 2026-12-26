@@ -14,6 +14,12 @@ import { showProjects, closeProjects, forget } from './projects.js';
 
 applyTheme();
 
+// ---------- Something may come from the owner's notes app (received.js) ----------
+let inbox = null;
+let left = null;
+try { left = sessionStorage.getItem('tt-received'); } catch { /* not allowed here: nothing was kept */ }
+if (location.hash === '#from-notes' || left) import('./received.js').then((m) => { inbox = m; return m.start(route); }).catch(() => {});
+
 // ---------- Which page ----------
 let E = null; // the editor, once it is there
 const loadEditor = async () => (E ||= await import('./editor.js'));
@@ -22,6 +28,8 @@ async function route() {
     E?.closeProject(); closeProjects();
     if (location.hash.startsWith('#/p/')) store.setItem('afterLogin', location.hash); // an invitation: go there after signing in
     show('login');
+    const sent = inbox?.waiting();
+    $('#login-sent').textContent = sent ? `Your notes sent “${sent}”. It goes on from here as soon as you are signed in.` : '';
     return;
   }
   if (!user.emailVerified) {
@@ -40,6 +48,7 @@ async function route() {
   if (!pid) {
     E?.closeProject();
     showProjects();
+    inbox?.offer();
     if (!E) (window.requestIdleCallback || setTimeout)(() => setTimeout(() => loadEditor().catch(() => {}), 900));
     return;
   }

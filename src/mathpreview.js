@@ -115,6 +115,9 @@ function loadKatex() {
   return loading;
 }
 
+/** Draws one formula into an element. */
+export const typeset = async (el, tex) => { await loadKatex(); render(el, { tex }, {}); };
+
 function render(el, region, macros) {
   const tex = clean(region.tex).trim();
   if (!tex) { el.innerHTML = '<span class="mp-note">Empty formula</span>'; return; }

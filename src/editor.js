@@ -19,7 +19,7 @@ import { diffLines } from 'diff';
 import { signOf, saveCover } from './covers.js';
 import { parseLog, countWords, explainError, inWords } from './latex.js';
 import { mathPreview, macrosFrom, mathAt } from './mathpreview.js';
-import { buildFigure, buildTable, parseTsv, labelFrom, hasPackage, packageSpot } from './insert.js';
+import { equationBlock, buildFigure, buildTable, parseTsv, labelFrom, hasPackage, packageSpot } from './insert.js';
 import { myFigures, previewOf, fileFor, download, newerThan, plainName, commentsForGallery, sendComments } from './figures.js';
 import { SYMBOL_GROUPS, ALL_SYMBOLS, findSymbols, symbolInsert } from './symbols.js';
 import { imageToAsciiPdf, isImageName, mimeFor } from './images.js';
@@ -216,6 +216,7 @@ export function openProject(pid) {
   if (P && P.pid === pid) { show('editor'); return; }
   closeProject();
   show('editor');
+  try { store.setItem('tt-recent', JSON.stringify([pid, ...JSON.parse(store.getItem('tt-recent') || '[]').filter((x) => x !== pid)].slice(0, 12))); } catch { /* only the order of a list */ }
   const p = (P = {
     pid, unsubs: [], files: new Map(), gone: new Set(), active: null, meta: null, view: null, presence: {}, panel: null,
     comments: new Map(), changes: new Map(), dirtyChanges: new Map(), messages: [], openFolders: new Set(),
@@ -312,6 +313,7 @@ function startProjectListeners(p) {
     }
     renderFiles();
     renderCC();
+    if (handOver.put?.pid === pid) { const x = handOver.put; handOver.put = null; setTimeout(() => { if (P === p) offerPlace(x); }, 60); }
   }, () => {}));
 
   // presence: a heartbeat every minute; people seen in the last 2 minutes count as online
@@ -376,6 +378,7 @@ function updatePresence() {
 }
 
 export function closeProject() {
+  endPut();
   if (!P) return;
   const p = P;
   job?.ctl.abort();
@@ -2344,6 +2347,7 @@ $('#ins-form').addEventListener('submit', (e) => {
     block = buildTable({ cells: ins.cells, header: $('#tb-head').checked, caption: $('#ins-caption').value, label: $('#ins-label').value.trim() });
     note = ensurePackage('booktabs');
   }
+  if (put?.kind === 'figure' && ins.kind === 'figure' && $('#fig-pick').value === put.name) put.done = true; // what the notes app sent has its place now
   insDlg.close();
   const { from, to } = v.state.selection.main, pre = from > v.state.doc.lineAt(from).from ? '\n' : '', text = `${pre}${block}\n`;
   v.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length }, scrollIntoView: true, userEvent: 'input' });
@@ -2351,6 +2355,37 @@ $('#ins-form').addEventListener('submit', (e) => {
   if (note) toast(note.trim(), 5000);
 });
 $('#ins-cancel').onclick = () => insDlg.close();
+
+// ---------- Something from the notes app: it goes where the cursor is put ----------
+const putBar = $('#put-bar');
+let put = null;
+const endPut = () => { put = null; putBar.classList.add('hidden'); };
+function offerPlace(x) {
+  if (P.readOnly) return;
+  if (x.name) for (const F of P.files.values()) if (F.name === x.name && x.kind === 'text') selectFile(F.fid);
+  if (x.open) return; // a complete document: it is open now
+  if (x.kind === 'text' || P.files.get(P.active)?.binary) selectFile(P.meta.mainFile);
+  showSource();
+  put = x;
+  $('span', putBar).textContent = `${isTouch() ? 'Tap' : 'Click'} where the ${x.kind} belongs, then press Insert`;
+  putBar.classList.remove('hidden');
+}
+$('.ib', putBar).onclick = () => { const { kind, name } = put; endPut(); toast(kind === 'equation' ? 'The equation was not inserted' : `${name.split('/').pop()} stays in the project`); };
+$('.btn', putBar).onclick = () => {
+  const v = P?.view, x = put;
+  if (!v || !x) return toast('Open a text file first.');
+  const { from, to } = v.state.selection.main, all = v.state.doc.toString(), begin = all.indexOf('\\begin{document}');
+  if (begin >= 0 && from < begin + 16) return toast('Choose the place in the text first. It has to be below \\begin{document}.', 6000);
+  if (x.kind === 'figure') { openInsert('figure'); fillPictures(x.name); return; } // caption, label and width are asked there
+  const math = x.kind === 'equation' && mathAt(v.state.doc, from), pre = !math && from > v.state.doc.lineAt(from).from ? '\n' : '';
+  const body = math ? x.tex : x.kind === 'equation' ? equationBlock(x.tex) : `\\input{${x.name.replace(/\.tex$/, '')}}`, text = math ? body : `${pre}${body}\n`;
+  const note = x.kind === 'equation' && !math ? ensurePackage('amsmath') : '', at = v.state.selection.main.from;
+  v.dispatch({ changes: { from: at, to: at + to - from, insert: text }, selection: { anchor: at + text.length }, scrollIntoView: true, userEvent: 'input' });
+  endPut();
+  v.focus();
+  if (note) toast(note.trim(), 5000);
+};
+insDlg.addEventListener('close', () => { if (put?.done) endPut(); });
 $('#btn-fig').onclick = () => openInsert('figure');
 $('#btn-tab').onclick = () => openInsert('table');
 
